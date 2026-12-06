@@ -1,0 +1,11 @@
+{
+  "name": "com.example.template-match",
+  "version": "0.1.0",
+  "kind": "extension",
+  "type": "renderer",
+  "description": "照片模板匹配示例：按构图、相册、标签、时段与评分给出 Top 3 模板与实时预览",
+  "author": "喵星图示例",
+  "engines": { "meowStarMap": "^3.0.0" },
+  "entry": "dist/index.js",
+  "slots": ["media.actions"]
+}
