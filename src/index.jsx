@@ -1,318 +1,258 @@
 /**
- * 照片模板匹配示例插件（规则版）
+ * 喵星图插件示例：Hello Plugin
  *
- * - 在媒体详情动作里注册「匹配模板」
- * - 用图库元数据（构图/相册/标签/时段/评分等）算 Top 3，并解释命中原因
- * - 预览用真实缩略图套模板边框；选择结果写入插件存储（原型不导出）
+ * 这个文件演示一个第三方 renderer 扩展插件最常用的四件事：
+ *   1. 注册页面 + 菜单元数据（registerPage({ ..., menu })）
+ *   2. 通过 ctx.invoke 调用宿主契约（app:get-info / plugins:list）
+ *   3. 注册一个自定义图库布局（registerGalleryView）
+ *   4. 用语义令牌写样式，使页面在日间/夜间主题下都正确
  *
- * 规则和模板清单在 src/templates.js，后续可替换为 embedding / ONNX 方案。
+ * 宿主加载约定（改代码前先看这里）：
+ *   - 入口必须导出 activate(ctx)；deactivate 可导出，但当前仅在整窗重载时失效
+ *   - 产物必须是 IIFE，全局名固定 MSM_PLUGIN（见 scripts/build.mjs）
+ *   - React 与 jsx-runtime 不打进包，由宿主通过 MSM_HOST.React / MSM_HOST.jsxRuntime 注入
+ *   - 宿主 SDK 通过 MSM_HOST.sdk 使用（不要 import 宿主的源码路径）
+ *
+ * 构建 / 打包 / 安装步骤见同目录 README.md。
  */
 import { useEffect, useState } from 'react'
-import { matchTemplates } from './templates.js'
 
+// MSM_HOST 是宿主求值插件 IIFE 时传入的对象，不是 import 进来的模块。
+// 这里取图库缩略图地址生成函数：media://thumb/?path=...&q=standard
 const { thumbnailUrl } = MSM_HOST.sdk
 
-const CHOICE_PREFIX = 'choice:'
-const muted = { color: 'var(--text-secondary)' }
-const faint = { color: 'var(--text-tertiary)' }
+// ---------------------------------------------------------------------------
+// 1) 页面：展示应用信息 + 契约调用
+// ---------------------------------------------------------------------------
 
-function choiceKey(mediaId) {
-  return `${CHOICE_PREFIX}${mediaId}`
-}
-
-function TemplatePreview({ file, template, height = 190 }) {
-  const frame = template.frame
-  const radius = Math.max(0, frame.radius - 4)
-  return (
-    <div
-      style={{
-        background: frame.background,
-        padding: frame.padding,
-        borderRadius: frame.radius,
-        color: frame.color,
-        boxShadow: '0 10px 26px rgba(0, 0, 0, 0.18)'
-      }}
-    >
-      <div
-        style={{
-          position: 'relative',
-          height,
-          overflow: 'hidden',
-          borderRadius: radius,
-          background: 'rgba(0, 0, 0, 0.18)'
-        }}
-      >
-        {file.fileType === 'video' ? (
-          <div
-            style={{
-              display: 'flex',
-              height: '100%',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 26,
-              opacity: 0.85,
-              letterSpacing: 4
-            }}
-          >
-            ▶ ▶ ▶
-          </div>
-        ) : (
-          <img
-            src={thumbnailUrl(file.filePath, 'high')}
-            alt=""
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          />
-        )}
-      </div>
-      {frame.caption && (
-        <div
-          style={{
-            marginTop: 8,
-            fontSize: 10,
-            letterSpacing: 2,
-            textAlign: 'center',
-            opacity: 0.62
-          }}
-        >
-          {frame.caption}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function MetaChips({ file }) {
-  const aspect =
-    file.width && file.height
-      ? file.width / file.height >= 1.15
-        ? '横幅'
-        : file.width / file.height <= 0.87
-          ? '竖幅'
-          : '方图'
-      : '尺寸未知'
-  const chips = [
-    aspect,
-    file.width && file.height ? `${file.width}×${file.height}` : null,
-    file.rating > 0 ? `${file.rating}★` : null,
-    file.isFavorite ? '已收藏' : null,
-    file.tags?.length ? `标签 ${file.tags.length}` : null
-  ].filter(Boolean)
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-      {chips.map((chip) => (
-        <span
-          key={chip}
-          style={{
-            padding: '2px 8px',
-            borderRadius: 999,
-            fontSize: 11,
-            background: 'var(--bg-tertiary)',
-            border: '1px solid var(--border-subtle)',
-            color: 'var(--text-secondary)'
-          }}
-        >
-          {chip}
-        </span>
-      ))}
-    </div>
-  )
-}
-
-function TemplateCard({ file, match, selected, onSelect }) {
-  const { template, score, reasons } = match
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        padding: 12,
-        borderRadius: 16,
-        textAlign: 'left',
-        cursor: 'pointer',
-        background: selected ? 'var(--accent-soft)' : 'var(--bg-tertiary)',
-        border: selected ? '2px solid var(--accent)' : '1px solid var(--border-subtle)'
-      }}
-    >
-      <TemplatePreview file={file} template={template} />
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-        <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{template.name}</strong>
-        <span style={{ fontSize: 12, color: 'var(--accent-deep)', fontWeight: 600 }}>{score} 分</span>
-      </div>
-      <div style={{ height: 4, borderRadius: 999, background: 'var(--border-subtle)', overflow: 'hidden' }}>
-        <div
-          style={{
-            width: `${score}%`,
-            height: '100%',
-            borderRadius: 999,
-            background: 'linear-gradient(90deg, var(--accent-light), var(--accent))'
-          }}
-        />
-      </div>
-      <div style={{ fontSize: 11, lineHeight: 1.5, ...muted }}>{template.tagline}</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-        {reasons.length === 0 ? (
-          <span style={{ fontSize: 11, ...faint }}>主要依据基础构图与媒体类型</span>
-        ) : (
-          reasons.map((reason) => (
-            <span
-              key={reason.reason}
-              style={{
-                fontSize: 11,
-                padding: '2px 7px',
-                borderRadius: 999,
-                background: 'var(--accent-soft)',
-                color: 'var(--accent-deep)'
-              }}
-            >
-              {reason.reason}
-            </span>
-          ))
-        )}
-      </div>
-    </button>
-  )
-}
-
-function TemplatePicker({ file, matches, ctx }) {
-  const top = matches.slice(0, 3)
-  const [selectedId, setSelectedId] = useState(top[0]?.template.id ?? null)
-  const [status, setStatus] = useState('')
-  const [busy, setBusy] = useState(false)
+/**
+ * 页面组件本身由宿主渲染，拿不到额外 props；这里用闭包把 ctx 传进来，
+ * 保证 invoke 走的是当前插件实例的上下文。
+ */
+function HelloPage({ ctx }) {
+  const [appInfo, setAppInfo] = useState(null)
+  const [pluginCount, setPluginCount] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [reloadTick, setReloadTick] = useState(0)
 
   useEffect(() => {
+    // activate 返回后组件才挂载，耗时的数据请求放在这里，别阻塞 20s 健康窗口
     let cancelled = false
-    ctx.storage
-      .get(choiceKey(file.id))
-      .then((saved) => {
-        if (cancelled || !saved?.templateId) return
-        if (top.some((item) => item.template.id === saved.templateId)) {
-          setSelectedId(saved.templateId)
-          setStatus('已载入上次选择')
-        }
+    setLoading(true)
+    setError('')
+
+    Promise.all([
+      ctx.invoke('app:get-info', undefined),
+      ctx.invoke('plugins:list', undefined)
+    ])
+      .then(([info, plugins]) => {
+        if (cancelled) return
+        setAppInfo(info)
+        setPluginCount(plugins.length)
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    // 组件卸载/重载后不再 setState，避免更新已卸载组件
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [ctx, reloadTick])
 
-  const selected = top.find((item) => item.template.id === selectedId) ?? top[0]
+  return (
+    <section className="flex h-full flex-col gap-4 overflow-y-auto p-5">
+      <header>
+        <h1 className="text-lg font-semibold text-ink">Hello Plugin</h1>
+        <p className="mt-1 text-xs leading-relaxed text-ink-2">
+          这是一个第三方扩展示例：侧边栏入口、页面、契约调用与自定义图库视图都在这里演示。
+          在「设置 → 插件管理」里禁用后，入口会随应用重载消失。
+        </p>
+      </header>
 
-  const apply = async () => {
-    if (!selected) return
-    setBusy(true)
-    setStatus('')
-    try {
-      await ctx.storage.set(choiceKey(file.id), {
-        templateId: selected.template.id,
-        score: selected.score,
-        at: new Date().toISOString()
-      })
-      setStatus(`已记录「${selected.template.name}」（原型仅保存选择，不导出图片）`)
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
+      {error && (
+        <div className="rounded-md border border-danger/40 bg-[var(--danger-bg)] px-3 py-2 text-xs text-danger">
+          契约调用失败：{error}
+        </div>
+      )}
+
+      <dl className="grid grid-cols-2 gap-3 text-xs">
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <dt className="text-ink-3">应用版本</dt>
+          <dd className="mt-1 font-medium text-ink">
+            {appInfo ? `v${appInfo.version} · ${appInfo.platform} ${appInfo.arch}` : loading ? '读取中…' : '—'}
+          </dd>
+        </div>
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <dt className="text-ink-3">已装配插件数</dt>
+          <dd className="mt-1 font-medium text-ink">
+            {pluginCount ?? (loading ? '读取中…' : '—')}
+          </dd>
+        </div>
+      </dl>
+
+      <div>
+        <button
+          type="button"
+          onClick={() => setReloadTick((tick) => tick + 1)}
+          disabled={loading}
+          className="h-8 rounded-md border border-[var(--border-strong)] px-3 text-xs text-ink transition-colors hover:bg-hover disabled:opacity-60"
+        >
+          {loading ? '刷新中…' : '重新读取'}
+        </button>
+      </div>
+
+      <p className="text-[11px] leading-relaxed text-ink-3">
+        提示：页面与图库视图都只用语义令牌（text-ink / bg-surface / border-line …），
+        所以切到「夜间 · 暖暖」时无需额外适配。不要写死白底黑字。
+      </p>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 2) 自定义图库视图：只负责渲染，数据与分页由宿主提供
+// ---------------------------------------------------------------------------
+
+/**
+ * 宿主传给图库视图的 props（与插件 SDK 的 GalleryViewProps 对齐）：
+ *   files / onOpen / onToggleFavorite / onLoadMore / loadingMore / density / selection
+ *
+ * - density：用户可调的卡片密度（sm | md | lg），不支持的视图可以忽略
+ * - selection：宿主批量选择模式（内置网格支持），示例给出一个最小实现
+ */
+function HelloGalleryView({
+  files,
+  onOpen,
+  onToggleFavorite,
+  onLoadMore,
+  loadingMore,
+  density = 'md',
+  selection
+}) {
+  const cardHeight = density === 'sm' ? 'h-24' : density === 'lg' ? 'h-56' : 'h-40'
+  const minWidth = density === 'sm' ? 120 : density === 'lg' ? 220 : 160
+  const quality = density === 'lg' ? 'high' : 'standard'
+
+  const openOrSelect = (file) => {
+    if (selection?.enabled) selection.onToggle(file.id)
+    else onOpen(file)
+  }
+
+  if (files.length === 0) {
+    return <p className="p-6 text-center text-xs text-ink-3">图库里还没有照片，先扫描/导入一组目录吧。</p>
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div>
-        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
-          {file.fileName}
-        </div>
-        <div style={{ fontSize: 12, ...muted }}>根据元数据为这张照片挑选最合适的模板</div>
-        <MetaChips file={file} />
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-        {top.map((match) => (
-          <TemplateCard
-            key={match.template.id}
-            file={file}
-            match={match}
-            selected={match.template.id === selectedId}
-            onSelect={() => {
-              setSelectedId(match.template.id)
-              setStatus('')
-            }}
-          />
-        ))}
-      </div>
+    <div className="p-4">
+      <p className="mb-3 text-xs text-ink-3">
+        自定义图库视图示例：卡片布局、密度、批量选择与加载更多都由宿主数据驱动。
+      </p>
 
       <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap'
-        }}
+        className="grid gap-3"
+        style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` }}
       >
-        <span style={{ fontSize: 12, ...(status ? muted : faint) }}>
-          {status || '规则版匹配仅使用图库元数据，不做像素识别'}
-        </span>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            onClick={() => ctx.ui.closeOverlay()}
-            style={{
-              height: 32,
-              padding: '0 14px',
-              borderRadius: 999,
-              fontSize: 12,
-              background: 'transparent',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-primary)',
-              cursor: 'pointer'
-            }}
-          >
-            关闭
-          </button>
-          <button
-            type="button"
-            disabled={busy || !selected}
-            onClick={() => void apply()}
-            style={{
-              height: 32,
-              padding: '0 16px',
-              borderRadius: 999,
-              fontSize: 12,
-              fontWeight: 600,
-              background: 'var(--accent)',
-              color: '#fff',
-              border: 'none',
-              cursor: busy ? 'default' : 'pointer',
-              opacity: busy ? 0.6 : 1
-            }}
-          >
-            {busy ? '保存中…' : '使用此模板'}
-          </button>
-        </div>
+        {files.map((file) => {
+          const selected = Boolean(selection?.selectedIds?.includes(file.id))
+          return (
+            <article
+              key={file.id}
+              className={`overflow-hidden rounded-lg border bg-surface transition-shadow hover:shadow-sm ${
+                selected ? 'border-accent ring-2 ring-accent' : 'border-line'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => openOrSelect(file)}
+                title={file.fileName}
+                className="block w-full"
+              >
+                <img
+                  src={thumbnailUrl(file.filePath, quality)}
+                  alt={file.fileName}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  className={`${cardHeight} w-full bg-surface-strong object-cover`}
+                />
+              </button>
+
+              <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                <span className="truncate text-[11px] text-ink-2">{file.fileName}</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {selection?.enabled && (
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => selection.onToggle(file.id)}
+                      aria-label={`选择 ${file.fileName}`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(file)}
+                    aria-pressed={file.isFavorite}
+                    className={`text-sm leading-none transition-colors ${
+                      file.isFavorite ? 'text-[var(--favorite)]' : 'text-ink-3 hover:text-ink'
+                    }`}
+                  >
+                    {file.isFavorite ? '★' : '☆'}
+                  </button>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+
+      <div className="mt-4 text-center">
+        <button
+          type="button"
+          onClick={onLoadMore}
+          disabled={loadingMore}
+          className="h-8 rounded-md border border-[var(--border-strong)] px-3 text-xs text-ink transition-colors hover:bg-hover disabled:opacity-60"
+        >
+          {loadingMore ? '加载中…' : '加载更多'}
+        </button>
       </div>
     </div>
   )
 }
 
+// ---------------------------------------------------------------------------
+// 3) 插件入口：所有贡献在 activate 里注册（宿主暂存后统一提交）
+// ---------------------------------------------------------------------------
+
 export function activate(ctx) {
-  ctx.registerMediaAction({
-    id: 'template-match',
-    label: '匹配模板',
-    order: 30,
-    when: { fileTypes: ['image', 'video'], minFiles: 1, maxFiles: 1 },
-    run(files) {
-      const file = files[0]
-      if (!file) return
-      const matches = matchTemplates(file)
-      ctx.ui.openOverlay({
-        title: '自动匹配模板',
-        size: 'lg',
-        component: () => <TemplatePicker file={file} matches={matches} ctx={ctx} />
-      })
-    }
+  // 页面组件保持无 props 的 ComponentType；ctx 用闭包传入
+  const BoundHelloPage = () => <HelloPage ctx={ctx} />
+
+  // 页面 id 不得以保留前缀 core: 开头
+  ctx.registerPage({
+    id: 'hello:main',
+    title: 'Hello Plugin',
+    component: BoundHelloPage,
+    // 菜单树由宿主解析：这里只声明挂载位置，order 越小越靠前
+    menu: { label: 'Hello 插件', order: 200 }
+    // edgeToEdge: true // 需要整窗自绘（沉浸首屏类页面）时打开，壳层不再注入内边距
   })
+
+  // 图库视图需要清单 slots 里声明 gallery.view；id 同样不得占用 core:
+  ctx.registerGalleryView({
+    id: 'hello:list',
+    label: '列表（示例）',
+    component: HelloGalleryView,
+    order: 300
+  })
+
+  // 本示例不注册主题。若要注册：ctx.registerTheme({ id, label, isDark })，
+  // 并在 activate 里注入对应 html[data-theme='<id>'] 的样式；详见插件开发指南。
+  // 注意 activate 只做轻量注册，重活放组件挂载后异步执行，避免拖过健康监测窗口。
 }
+
+// deactivate 当前不会被调用（启停/卸载通过整窗重载生效），可省略。

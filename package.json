@@ -1,17 +1,16 @@
 {
-  "name": "msm-plugin-template-match",
-  "version": "0.1.0",
+  "name": "msm-plugin-hello",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "喵星图照片模板匹配示例插件（规则版）",
+  "description": "喵星图插件开发示例项目（Hello Plugin）",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "pack": "npm run build && node scripts/pack.mjs",
-    "smoke": "npm run build && node scripts/smoke.mjs"
+    "pack": "npm run build && node scripts/pack.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
