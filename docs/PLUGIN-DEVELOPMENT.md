@@ -4,7 +4,7 @@
 
 > 当前为 3.0 首个版本，支持**渲染层扩展插件**（`type: renderer`）、**hybrid 插件**（渲染层 UI + 后台入口）与**纯主进程插件**（`type: main-process`）。插件后台可注册 `main.handlers` 供渲染层 RPC 调用，并可上报长任务进度/取消；插件包支持 Ed25519 作者签名与市场签名离线校验。见文末「能力现状」。
 >
-> 可直接构建/打包/安装的示例工程：[`meow-star-map/examples/hello-plugin`](../meow-star-map/examples/hello-plugin/) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/examples/nikkisync-plugin`](../meow-star-map/examples/nikkisync-plugin/) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
+> 可直接构建/打包/安装的示例工程：[`meow-star-map/examples/hello-plugin`](../) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/examples/nikkisync-plugin`](https://github.com/QianQianLuLu1/MeowStarMap/tree/main/meow-star-map/examples/nikkisync-plugin) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
 
 ## 加载模型：走注册，不做目录发现
 
@@ -205,7 +205,7 @@ export default {
 
 ### esbuild（示例项目采用）
 
-esbuild 的 IIFE 格式不能把 bare import 映射到任意全局变量，因此用一个虚拟模块把 `react` / `react/jsx-runtime` 指向宿主注入的对象（完整实现见 [`examples/hello-plugin/scripts/build.mjs`](../meow-star-map/examples/hello-plugin/scripts/build.mjs)）：
+esbuild 的 IIFE 格式不能把 bare import 映射到任意全局变量，因此用一个虚拟模块把 `react` / `react/jsx-runtime` 指向宿主注入的对象（完整实现见 [`examples/hello-plugin/scripts/build.mjs`](../scripts/build.mjs)）：
 
 ```js
 import { build } from 'esbuild'
@@ -285,7 +285,7 @@ export function activate(ctx) {
 | `manifest` | 已校验的完整清单 |
 | `registerPage(page)` | `{ id, title, component, edgeToEdge?, menu? }`；id 不得以保留前缀 `core:` 开头。`edgeToEdge: true` 表示页面自行铺满窗口（沉浸首屏类页面），壳层不再注入顶栏/侧边栏内边距。`menu: { parent?, label?, order?, hidden? }` 只声明导航元数据，菜单树由宿主解析 |
 | `registerSidebarEntry(entry)` | **旧兼容路径**：叶子 `{ pageId, label, order? }` 或分组；新插件不要在 UI 里拼整棵菜单树，改用 `registerPage` 的 `menu` 元数据，宿主会合并旧入口 |
-| `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../meow-star-map/examples/hello-plugin/src/index.jsx) |
+| `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../src/index.jsx) |
 | `registerTheme(theme)` | `{ id, label, description?, isDark? }` 注册主题（`isDark` 表示夜间主题）。注册只交付元信息，样式由插件在 `activate` 中注入（如 `document.head.append` 一个 `<style>`，渲染层 CSP 允许内联样式）。**主题切换由宿主接管**：宿主统一写 `html[data-theme]`，因此插件**必须提供日间与夜间两套样式**——默认态一套、`html[data-theme='night']`（或 `html[data-theme='<id>']`）一套，只做一套会在用户切主题时失效；令牌写法可参考内置 `night` 主题。用户从未在「外观」里选过主题时，安装插件后默认继承该插件注册的第一套主题，卸载后回落内置「日间 · 暖暖」 |
 | `invoke(channel, input)` | 契约调用，见下节 |
 | `registerSettingsSection(section)` | `{ id, title, component, order?, description? }`；宿主聚合到「设置 → 插件设置」，不占主菜单 |

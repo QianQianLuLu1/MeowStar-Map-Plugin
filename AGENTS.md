@@ -1,113 +1,30 @@
 # AGENTS.md
 
-仓库级 Agent 指引：开始任何任务前先读本文件，再按任务读对应文档。当前新项目暂无嵌套 AGENTS.md；后续如新增，子目录规则优先。与用户当次指令冲突时以用户指令为准。修改项目结构、脚本或公共约定时，同步更新本文件。
+本仓库是**喵星图插件示例项目**（第三方插件工程），只包含插件代码、构建脚本与插件开发文档。宿主（Electron 客户端、插件内核、SDK、默认 UI）在另一个仓库，不属于本仓库的修改范围。
 
-> 本文档由贡献者@Utaoki-henji根据开发进度随时更新，具备完整的可靠性
+开始任务前先读：本文件 → `README.md` → `docs/PLUGIN-DEVELOPMENT.md`（插件包格式、构建约定、运行时 API 的唯一权威说明）。
 
-## 0. 先读什么
-
-- 任何任务：本文件 + `docs/DEVELOPMENT.md`（架构、命令、材质/主题、埋点）。
-- 插件相关：`docs/PLUGIN-DEVELOPMENT.md` + `meow-star-map/examples/hello-plugin/`（renderer 示例）+ `meow-star-map/examples/nikkisync-plugin/`（hybrid 同步参考实现）。
-- 管理后台：`meow-star-map-admin/README.md`。
-- 安装器：`meow-star-map/installer/README.md`。
-
-## 1. 硬性规则
+## 硬性规则
 
 - 与用户沟通用中文，简洁直接；不写无关注释，不主动创建计划/分析文档。
-- 只在被明确要求时提交，绝不主动 push / 合并 / 发布：
-  - 「提交」= 在 `dev` 分支 commit，不推送；
-  - 「提交推送」= dev commit + 快进 `main` + push 两端。
-- **禁止强推主仓库**：任何 agent 不得对上游主仓库（`QianQianLuLu1/MeowStarMap`）的 `main` 分支执行 force push、`--force-with-lease`、`git reset --hard` 后推送等任何历史改写操作，也不得建议或代为执行；即使工作区 / fork 是本人仓库也一律禁止。上游历史确需修正时，只能提出 revert、新提交或正常合并方案，由架构开发者决定并明确授权后才可操作。
-- `legacy/` 是 2.x 冻结参考（**2.x 已结束维护**），**只读**，3.0 稳定后整体删除；不要修改。
-- **宿主架构只读**：除架构开发者本人（@Utaoki-henji）外，其他人 / AI 禁止直接修改客户端宿主架构代码（`meow-star-map/src/main`、`src/preload`、`src/renderer` Shell、`src/shared` 的契约 / 插件内核 / 插件 SDK / 主题注册表，以及 `plugins-builtin/core-ui` 内置 UI）。新功能一律按 `docs/PLUGIN-DEVELOPMENT.md` 以插件形式实现（参考 `examples/hello-plugin`）；确需宿主改动（新增插槽、契约、内核能力等）时，先向@Utaoki-henji提 issue 说明动机与方案，由@Utaoki-henji本人进行实现。
-- 分享、备份/同步、共鸣一律按插件实现，不进入宿主核心；所需插件面扩展（hybrid/主进程插件、权限契约）先按上一条提 issue。
-- 插件联网必须走主进程 `net:request`，不得放开渲染层 CSP 或让插件直连外网；域名授权、密钥与卸载清理由宿主负责。
-- 插件读取媒体库必须走宿主 `ctx.library`（声明 `library.read`），不得直接打开 SQLite、读取数据库文件或自行扫描图库目录；插件私有文件读写走 `ctx.files`（声明 `files.read` / `files.write`），写入不得越出宿主分配的插件目录。
-- 菜单树由宿主解析：插件只声明页面 `menu` 元数据（parent/label/order/hidden），不得在 UI 插件里写死整棵侧边栏；旧 `sidebar.entry` 仅作兼容。
-- 工具型插件的 UI 用 `media.actions` + `ui.openOverlay` + `settings.section` 接入，不占菜单、不得注入 DOM 伪造入口；需要嵌进宿主页面时用 `page.widget`（声明插槽并指定 `pageId`）；参数用 `storage` 持久化。
-- hybrid 后台代码只能提供 `activate/deactivate` 入口，不得自行 spawn 常驻进程或直接监听端口；入站监听统一走 `ctx.net.serve()`，job/scheduled/service 三类进程由宿主统一管理。
-- `docs/plans/` 是本机进度文件（已被 `.git/info/exclude` 排除），不要纳入 git，如涉及多人接力，请先要求用户与其他贡献者进行沟通交接后再纳入git，并在任务完成后及时提醒用户从git中删除，仅保留历史提交记录作为快照。
-- 验证、测试等非开发产生的脚本与文件禁止纳入 git。
-- 不提交密钥与本地文件：`.env*`（`.env.example` 除外）、`release/`、`out/`、`*.zip`、SQLite 数据库。
-- 先修根因，不用 `--no-verify`、不绕过门禁；类型/测试/格式坏了就修。
-- 提交信息用 Conventional Commits：`feat(client|admin|admin-web|installer|telemetry)`、`fix`、`refactor`、`docs`、`chore`。
-- `pre-commit` 默认调用同级 `MeowStarMap-Gates`（`docs:links` + `verify:staged`）；只有架构开发者邮箱可自动直通，其他贡献者缺门禁仓或缺依赖一律阻断。
-- 命名：只修正项目名引用（喵星图 / MeowStarMap）；契约字段、通道名、第三方名称与历史文档保持原样，避免全仓改名。
+- 只在被明确要求时提交，绝不主动 push / 合并 / 发布。
+- **禁止改写历史**：不得对 `main` 或任何已发布分支执行 force push、`--force-with-lease`、`git reset --hard` 后推送；修正只能走 revert 或新提交。需要改动上游仓库时另开分支 / PR，由维护者合并。
+- **宿主只读**：不得修改或试图修改宿主实现（`src/main`、`src/preload`、`src/renderer` Shell、`src/shared` 契约/插件内核/SDK/主题注册表、内置 UI 插件）。本仓库只写插件代码；宿主能力不足时向宿主仓库提 issue 说明动机与方案，不要在插件里绕过。
+- **能力必须走宿主 API**：
+  - 联网只走 `ctx.net.request`，不得让渲染层直连外网或修改 CSP；
+  - 读媒体库只走 `ctx.library`（声明 `library.read`），不得直接打开 SQLite、读数据库文件或扫描图库目录；
+  - 私有文件读写只走 `ctx.files`（声明 `files.read` / `files.write`），不得越出宿主分配的插件目录；
+  - 持久化只用 `ctx.storage`。
+- 菜单树由宿主解析：页面只声明 `menu` 元数据，不得写死整棵侧边栏；工具型 UI 用 `media.actions` + `ui.openOverlay` + `settings.section`，需要嵌入宿主页面时用 `page.widget`，不得注入 DOM 伪造入口。
+- hybrid / 主进程插件只能提供 `activate/deactivate` 入口，不得自行 spawn 常驻进程或直接监听端口；入站监听统一走 `ctx.net.serve()`。
+- 样式只用语义令牌（`text-ink` / `bg-surface` / `border-line` / `var(--accent)` 等），必须同时兼容日间与夜间主题；禁止硬编码亮/暗色。
+- 插件构建约定：产物为 IIFE、全局名 `MSM_PLUGIN`、导出 `activate(ctx)`；React / jsx-runtime 由宿主 `MSM_HOST` 注入，不得打进包；页面/视图 id 不得使用 `core:` 前缀；清单声明的 `slots` / `permissions` 必须与实际使用一致。
+- 不提交产物与本地文件：`node_modules/`、`dist/`、`release/`、`*.zip`、`.env*`（`.env.example` 除外）；不提交密钥。
+- 先修根因，不用 `--no-verify`、不绕过门禁；构建坏了就修，别用临时脚本糊过去。
+- 提交信息用 Conventional Commits：`feat` / `fix` / `refactor` / `docs` / `chore`。
 
-## 2. 仓库地图
+## 验证
 
-- `meow-star-map/`：客户端，Electron 41 + React 19 + TypeScript + electron-vite + better-sqlite3 + sharp + zod + Tailwind。
-  - `src/main/` 主进程：`logging/` 日志、`telemetry/` 埋点、数据库、扫描、媒体、更新、插件宿主；
-  - `src/preload/` 桥；`src/renderer/` Shell + 内置 UI；
-  - `src/shared/` 契约（zod）、插件内核、插件 SDK、主题注册表；
-  - `plugins-builtin/` 内置插件；`examples/hello-plugin/` renderer 示例、`examples/nikkisync-plugin/` hybrid 同步参考插件；
-  - `installer/` 自研 Tauri v2 安装器（独立构建）。
-- `meow-star-map-admin/`：管理后台。`server/` = Fastify 5 + Drizzle + MySQL 8 + CASL + zod；`web/` = Vue 3 + Vite + Element Plus + CASL。
-- `docs/DEVELOPMENT.md`：架构、材质/主题、埋点、全部脚本与 Vite 命令的集中说明。
-- `docs/PLUGIN-DEVELOPMENT.md`：插件包格式、构建、运行时 API。
-- `legacy/`：旧项目全量代码，只读。
-
-## 3. 常用命令
-
-逐条说明集中在 `docs/DEVELOPMENT.md` 的「脚本与 Vite 命令」，这里只列入口。
-
-```bash
-# 客户端（meow-star-map/）
-npm run dev / build / preview        # electron-vite：main/preload/renderer
-npm run rebuild:electron             # 首次安装或升级 Electron 后重建原生模块
-npm run dist:win                     # 发布包；需先设 MSM_TELEMETRY_URL
-npm run test / typecheck / lint
-
-# 管理后台 API（meow-star-map-admin/server，需 MySQL 8）
-npm run dev / build / start / test / typecheck / lint
-npm run seed:admin / export:schema
-
-# 管理后台前端（meow-star-map-admin/web）
-npm run dev / build / preview / test / typecheck / lint
-
-# 安装器（meow-star-map/installer）
-npm run dev / build / dev:web / build:web
-cd src-tauri && cargo test && cargo fmt --check
-```
-
-## 4. 验证矩阵（完成对应改动前执行）
-
-| 改动范围 | 必跑 |
-| --- | --- |
-| 客户端 | `npm run typecheck`、`npm run lint`、`npm test` |
-| 管理后台 server | `npm run typecheck`、`npm run lint`、`npm test`（本地 MySQL） |
-| 管理后台 web | `npm run typecheck`、`npm run lint`、`npm test` |
-| 安装器 Rust / 前端 | `cargo test`、`cargo fmt --check`（前端跑 build 验证） |
-| 插件 / 示例 | 客户端全量检查 + 示例 `npm run build`；sync 参考插件另跑 `npm run typecheck` 与 `npm run smoke`；清单由 `manifest.test.ts` 校验 |
-| UI 改动 | 尽量实际启动应用验证；无法验证要明确说明 |
-
-后台测试库按 worker 自动派生 `<库名>_test_<worker>`，不要指向生产库。
-
-## 5. 客户端架构约定
-
-- 三进程：main / preload / renderer。所有 IPC 走单一通道 `contract:call` + `src/shared/contracts` 的 zod 契约；不要新增旁路通道。
-- 插件注册制：只有安装进 `userData/plugins/registry.json` 的插件会加载，不做目录扫描；manifest `.strict()`，第三方仅允许 `kind: extension`，`type` 可为 `renderer` 或 `hybrid`。
-- 插件构建：产物 IIFE、全局名 `MSM_PLUGIN`、入口导出 `activate(ctx)`；React / jsx-runtime 由宿主 `MSM_HOST` 注入，不得打进包；页面/视图 id 不得使用 `core:` 前缀；`gallery.view` / `page.widget` 等贡献需在 manifest `slots` 声明；`activate` 只做轻量注册（20s 健康窗口）。
-- 样式只用语义令牌（`text-ink` / `bg-surface` / `border-line` 等），必须同时兼容日间与夜间主题；日间玻璃保持亮色，深色玻璃只属于夜间主题。硬编码颜色会直接破坏主题。
-- 日志：主进程统一 `LogEntry`（time/level/scope/event/message/data）写入 `{userData}/logs/main.log`（JSON Lines）。埋点只由观察者从白名单日志事件（当前 `app.launch`）抽取，经有界队列后台发送；失败只记日志，不阻塞启动。
-- 埋点边界：上报入口不鉴权；服务端有界队列（202 / 429 / 413、`INSERT IGNORE` 幂等、关停前排空队列）。端点必须构建期注入 `MSM_TELEMETRY_URL`（客户端 `electron.vite.config.ts`，安装器 `option_env!` + `build.rs`）。安装异常 payload 必带 `installDir`、错误摘要与日志末行，不做路径脱敏。
-- 项目定位：**喵星图 3.0** —— 全新架构、全新 UI 交互、能力更强；2.x 维护已结束，3.0 是正常的大版本升级而非续作。上游作者 QianLu，改 About/文档时不要突出核心贡献者 henji。
-
-## 6. 管理后台约定
-
-- 所有接口入参/出参用 zod 校验；RBAC 用 CASL，规则由 `GET /api/me` 下发。
-- 新增权限需同步：`server/src/auth/ability.ts`、前端 `web/src/auth/rbac.ts`、对应测试。
-- 看板 `GET /api/admin/metrics/overview` 需要 `Metrics:read`；埋点 `POST /api/v1/telemetry/events` 不鉴权、校验后入队。
-- 聚合口径按 UTC+8 业务日；比率在服务端计算，前端只展示。
-
-## 7. 安装器约定
-
-- Tauri v2（Rust）+ React/Vite：`npm run dev` 自动执行 `dev:web`（Vite 1420）；`npm run build` 先执行 `build:web`。
-- 埋点任何失败都不能影响安装结果；用户取消不计为安装异常；托管卸载只由真正完成删除的子进程上报一次。
-- 修改 Rust 后跑 `cargo test` 与 `cargo fmt --check`。
-
-## 8. 文档与提交
-
-- 公共 API、命令、架构变化必须同步文档：`docs/DEVELOPMENT.md`（命令与架构集中处）、相关 README（保持精炼，只加入口/链接）、`docs/PLUGIN-DEVELOPMENT.md`（插件面变化）。
-- 注释只写「为什么」，不写手册式长段落；能靠命名表达的不写注释。
-- 提交前跑完第 4 节对应验证；提交只包含本次任务相关文件，避免把无关改动混进来；未经要求不 push。
+- 改动后至少运行 `npm run build`；涉及打包/清单时再跑 `npm run pack`，确认 zip 内为 `manifest.json` + `dist/` 且条目使用正斜杠。
+- 安装验证：客户端「设置 → 插件管理 → 安装插件」选择 zip，确认插件能启用、页面/动作正常、无健康检查失败。
+- 没有自动化测试时，在交付说明里写清已做的构建/安装验证与未覆盖项。
