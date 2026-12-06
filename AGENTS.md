@@ -2,7 +2,7 @@
 
 本仓库是**喵星图插件示例项目**（第三方插件工程），只包含插件代码、构建脚本与插件开发文档。宿主（Electron 客户端、插件内核、SDK、默认 UI）在另一个仓库，不属于本仓库的修改范围。
 
-开始任务前先读：本文件 → `README.md` → `docs/PLUGIN-DEVELOPMENT.md`（插件包格式、构建约定、运行时 API 的唯一权威说明）。
+开始任务前先读：本文件 → `README.md` → `docs/PLUGIN-DEVELOPMENT.md` 与 `docs/HOST-CAPABILITIES.md`（插件包/构建/API 与宿主能力/限额的权威说明，后者由主仓库同步，勿在本仓库单独修改）。
 
 ## 硬性规则
 

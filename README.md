@@ -3,7 +3,8 @@
 喵星图 3.0 的插件开发起点：一个可直接构建、打包、安装的示例插件，附带 Agent 约定与完整插件开发指南。
 
 - 示例插件：页面 + 侧边栏入口 + 图库视图 + 契约调用（`src/index.jsx`）
-- 开发指南：[`docs/PLUGIN-DEVELOPMENT.md`](docs/PLUGIN-DEVELOPMENT.md)（包格式、构建、运行时 API、能力现状）
+- 宿主能力表：[`docs/HOST-CAPABILITIES.md`](docs/HOST-CAPABILITIES.md)（契约/插槽/SDK/权限/限额，与主仓库同步）
+- 开发指南：[`docs/PLUGIN-DEVELOPMENT.md`](docs/PLUGIN-DEVELOPMENT.md)（包格式、构建、运行时 API）
 - Agent 约定：[`AGENTS.md`](AGENTS.md)
 
 ## 快速开始
