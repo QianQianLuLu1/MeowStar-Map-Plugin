@@ -16,7 +16,9 @@
 | 安装 / 卸载 / 启停 | 客户端「设置 → 插件管理」 | 已支持 | 注册制，不做目录扫描；启停需整窗重载 |
 | 健康监测 | 20s `ui-ready` + 心跳 | 已支持 | 超时/异常自动禁用扩展插件，默认 UI 回滚 |
 | 热卸载 | — | 不支持 | 采用整窗重载 |
-| 目录发现 / 插件市场 / 自动更新 | — | 未规划 | 仅客户端内安装 |
+| 插件市场 | 外部插件 `plugins/plugin-market` | 已支持 | 市场只下载，安装/更新由宿主校验与确认 |
+| 作者自托管更新 | `ctx.install.requestPackage` + `page.widget` | 已支持 | 任意插件可挂到插件管理页，下载后交宿主安装/更新 |
+| 目录发现 / 自动更新 | — | 未规划 | 仅客户端内安装与市场安装 |
 | 每插件独立进程/沙箱 | — | 不计划 | 三类共享后台进程是既定设计，权限不是安全沙箱 |
 
 ## 2. 插槽（slots）
@@ -27,7 +29,7 @@
 | `sidebar.entry` | 旧侧边栏入口（兼容路径） | 已支持，逐步弃用 |
 | `gallery.view` | 图库布局切换（`{ id, label, component }`） | 已支持 |
 | `settings.section` | 设置分区，宿主聚合到设置页 | 已支持 |
-| `page.widget` | 嵌入指定宿主页面（如 `core:sync`） | 已支持 |
+| `page.widget` | 嵌入指定宿主页面（`core:sync`、`core:settings.plugins`） | 已支持 |
 | `media.actions` | 照片详情/媒体上下文动作 | 已支持（单文件详情） |
 | `main.handlers` | 后台注册 handler 供渲染层 RPC | 已支持 |
 
@@ -40,6 +42,7 @@
 | `storage.get/set/remove` | 已支持 | JSON，单值/单插件总量 ≤ 512KB，卸载清理 |
 | `ui.openOverlay / closeOverlay` | 已支持 | 单层浮层，ESC/遮罩关闭 |
 | `net.request` | 已支持 | 仅 https；域名/端点需授权；含 SSRF 防护与限额 |
+| `install.requestPackage(packageBase64)` | 已支持 | 所有插件可用；请求宿主安装/更新插件包，宿主重解析、验签、确认后落盘；返回 `cancelled` / `installed` / `updated` |
 | `secrets.set/remove/has` | 已支持 | safeStorage 加密，只写不读 |
 | `handlers.call(name, payload?)` | 已支持 | 调用本插件后台 handler；入参/出参 ≤ 1MB，30s 超时 |
 | `handlers.callOther(plugin, name, payload?)` | 已支持 | 跨插件调用；调用方需 `handlers.call` 权限 |
@@ -56,7 +59,8 @@
 | `task.report({ label, percent, message, state })` | 已支持 | 宿主右下角进度浮层；`done/cancelled` 自动收起，`error` 保留 |
 | `task.onCancel(fn)` / `task.isCancelled()` | 已支持 | 用户取消信号 |
 | `tls.identity()` | 已支持 | 返回 `{ fingerprintSha256, certificatePem }`，私钥宿主保管 |
-| `net.serve({ port?, onRequest, onWebSocket })` | 已支持 | 宿主 HTTPS+WS 监听（默认 27124，占用 +1），需 `net.listen` 并在首次监听时授权 |
+| `net.serve({ port?, browser?, onRequest, onWebSocket })` | 已支持 | 宿主 HTTPS+WS 监听（默认 27124，占用 +1），需 `net.listen` 并在首次监听时授权；`browser: true` 使用本地 CA 签发的浏览器可信证书 |
+| 浏览器本地服务证书 | 已支持 | 独立本地 CA + 叶子证书（SAN `localhost` / `127.0.0.1` / `wxnn.local`），仅监听 `127.0.0.1`；根证书装入 CurrentUser 受信任根，不影响 NikkiSync 自签证书 |
 | `library.list/get/count` | 已支持 | 只读媒体库分页/单条/计数，需 `library.read` |
 | `files.list/stat/readBase64/writeBase64/remove` | 已支持 | 插件私有目录；读取 ≤ 16MB，写入 ≤ 8MB；需 `files.read` / `files.write` |
 
@@ -65,7 +69,7 @@
 | 权限 | 强制 | 说明 |
 | --- | --- | --- |
 | `net.request` | 是 | 必须同时声明 `network`；域名/端点授权后可用 |
-| `net.listen` | 是 | 首次监听弹窗授权，按插件版本持久化 |
+| `net.listen` | 是 | 首次监听弹窗授权，按插件版本持久化；`browser: true` 另需一次根证书安装授权 |
 | `library.read` | 是 | 只读媒体库 |
 | `files.read` / `files.write` | 是 | 插件私有文件目录 |
 | `handlers.call` | 是 | 跨插件 handler 调用 |
@@ -87,7 +91,7 @@
 | diagnostics | 日志/崩溃目录与清理 | 已支持 |
 | update | 更新源配置、检查、下载安装 | 已支持 |
 | health | `health:ui-ready` / `health:plugin-error` | 已支持 |
-| plugins | 插件列表/安装/卸载/启停/入口源码/网络与监听/存储/密钥/handler/长任务取消 | 已支持 |
+| plugins | 插件列表/安装/卸载/启停/入口源码/安装包/网络与监听/存储/密钥/handler/长任务取消 | 已支持 |
 | net | `net:request` | 已支持 |
 
 ## 7. 宿主事件（`contract:event`）
@@ -109,7 +113,7 @@
 | `ctx.storage` | 单值/单插件总量 512KB |
 | handler 入参/返回值 | 各 1MB；调用超时 30s |
 | 插件事件 payload | 256KB |
-| 网络请求体/响应体 | 5MB / 10MB |
+| 网络请求体/响应体 | 5MB / 20MB |
 | `ctx.files` 单文件读取/写入 | 16MB / 8MB |
 
 ## 9. 签名与来源
@@ -123,7 +127,8 @@
 
 ## 10. 已知未实现 / 暂缓
 
-- 运行时热卸载（需整窗重载）；插件市场/自动更新未规划。
+- 运行时热卸载（需整窗重载）；自动更新未规划；插件市场由外部插件提供。
+- 浏览器本地服务只提供证书信任；稳定端口、本地服务发现、CORS/PNA 与配对鉴权仍由插件处理。
 - 通用长任务 UI 仅覆盖插件后台 `ctx.task`；扫描进度单独走 `scanner:*`。
 - `permissions` 非安全沙箱；后台为共享 utilityProcess。
 - i18n 暂缓；2.x 进阶能力（pHash、编辑器/转码、分享、备份/共鸣、水印/解密等）为独立插件规划，不在宿主核心。

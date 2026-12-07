@@ -4,7 +4,7 @@
 
 > 当前为 3.0 首个版本，支持**渲染层扩展插件**（`type: renderer`）、**hybrid 插件**（渲染层 UI + 后台入口）与**纯主进程插件**（`type: main-process`）。插件后台可注册 `main.handlers` 供渲染层 RPC 调用，并可上报长任务进度/取消；插件包支持 Ed25519 作者签名与市场签名离线校验。见文末「能力现状」。 宿主能力的完整清单（契约/插槽/SDK/权限/限额）见 [`docs/HOST-CAPABILITIES.md`](HOST-CAPABILITIES.md)。
 >
-> 可直接构建/打包/安装的示例工程：[`meow-star-map/plugins/hello-plugin`](../) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/plugins/nikkisync-plugin`](https://github.com/QianQianLuLu1/MeowStarMap/tree/main/meow-star-map/plugins/nikkisync-plugin) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
+> 可直接构建/打包/安装的示例工程：[`meow-star-map/plugins/hello-plugin`](../meow-star-map/plugins/hello-plugin/) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/plugins/nikkisync-plugin`](../meow-star-map/plugins/nikkisync-plugin/) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
 
 ## 加载模型：走注册，不做目录发现
 
@@ -97,6 +97,8 @@ hello-plugin.zip
 | `signatures.author` | 插件作者 | 证明包内容完整；首次安装记录公钥指纹，同名插件换钥会被拒绝 |
 | `signatures.marketplace` | 插件市场 | 市场审核后签发，客户端用构建期内置公钥（`MSM_MARKETPLACE_PUBKEYS`）验证，等价白名单准入 |
 
+市场公钥默认固化在 `meow-star-map/config/marketplace-pubkeys.ts`（公开信息，随仓库提供），本地与 CI 构建都会注入；轮换时把新旧 kid 一起写入并先发布客户端，再用环境变量 `MSM_MARKETPLACE_PUBKEYS` 临时覆盖。私钥只保存在管理后台，不入客户端仓库。
+
 签名对象是**包内容摘要**：除 `manifest.json` 外所有文件按相对路径排序取 `路径\0sha256\n`，再拼上 `manifest\0<去掉 signatures 的规范化 JSON>`。因此签名写回 manifest 不会改变摘要。
 
 令牌格式：
@@ -119,8 +121,54 @@ node scripts/sign-plugin.mjs <插件目录> --key my-key.pem --kid msm --market-
 - zip ≤ 20MB，单文件 ≤ 20MB，解压总量 ≤ 100MB，条目 ≤ 1000
 - 全部路径须为安全相对路径，越界条目（`..`、绝对路径、反斜杠、盘符）整包拒绝
 - 包内必须恰好一份 `manifest.json`；`renderer`/`hybrid` 的 `entry`、`hybrid`/`main-process` 的 `background.entry` 必须存在
-- 与内置插件重名、同版本重复安装均拒绝；**升级需先卸载再安装**
+- 与内置插件重名、手动重复安装均拒绝；由插件市场发起的更新允许覆盖同名插件，旧代码目录会先备份，失败自动回滚
+- 覆盖更新只替换插件代码目录，插件启停状态、`ctx.storage`、`ctx.files`、网络授权与密钥均按插件名保留
 - 安装先写临时目录、成功后改名，任何一步失败回滚；中断遗留目录会被移到 `.orphan-*`，不会永久阻塞重装
+
+### 插件市场与宿主安装
+
+插件市场本身是普通外部插件（[`plugins/plugin-market`](../meow-star-map/plugins/plugin-market/)），只负责浏览官方源与下载插件包，**没有安装能力**：
+
+1. 市场用 `ctx.net.request` 拉取 `https://api.qianqianlulu.cn` 的列表与 zip（base64）；
+2. 调用 `ctx.install.requestPackage(packageBase64)` 通知宿主；
+3. 宿主重新解析清单、校验作者/市场签名，弹窗展示版本与来源，用户确认后覆盖或安装；
+4. 返回 `installed` / `updated` / `cancelled`；渲染层插件需重新加载界面后生效。
+
+任何第三方插件都可以使用该 API，但无法绕过宿主校验、确认弹窗与内置插件名保护。
+
+### 自托管插件更新
+
+作者可以自行托管插件包与更新元数据，不必依赖官方市场。推荐把更新入口以 `page.widget` 挂到「设置 → 插件管理」页：
+
+```json
+{
+  "slots": ["page.widget"],
+  "permissions": ["net.request"],
+  "network": { "hosts": ["plugins.example.com"], "methods": ["GET"] }
+}
+```
+
+```tsx
+export function activate(ctx) {
+  ctx.registerPageWidget({
+    id: 'my-updates:panel',
+    pageId: 'core:settings.plugins',
+    component: MyUpdatePanel
+  })
+}
+
+function MyUpdatePanel() {
+  // ctx 由闭包带入；下载 zip 后转 base64，通知宿主安装/更新
+  // const res = await ctx.net.request({ url, responseType: 'base64' })
+  // await ctx.install.requestPackage(res.body)
+  return <section>{/* 版本、检查更新、更新按钮 */}</section>
+}
+```
+
+- 宿主只在用户确认后替换插件代码；作者插件不能写插件目录，也不能跳过签名校验。
+- 更新源域名需在清单 `network` 声明并由用户授权；也可复用官方市场。
+- 组件只在插件已启用时挂载；禁用状态的插件无法通过自身 widget 更新，需先启用或手动安装。
+- 同名插件换作者签名公钥会被客户端拒绝；自行托管时务必长期保存作者私钥。
 
 ## 网络权限
 
@@ -205,7 +253,7 @@ export default {
 
 ### esbuild（示例项目采用）
 
-esbuild 的 IIFE 格式不能把 bare import 映射到任意全局变量，因此用一个虚拟模块把 `react` / `react/jsx-runtime` 指向宿主注入的对象（完整实现见 [`plugins/hello-plugin/scripts/build.mjs`](../scripts/build.mjs)）：
+esbuild 的 IIFE 格式不能把 bare import 映射到任意全局变量，因此用一个虚拟模块把 `react` / `react/jsx-runtime` 指向宿主注入的对象（完整实现见 [`plugins/hello-plugin/scripts/build.mjs`](../meow-star-map/plugins/hello-plugin/scripts/build.mjs)）：
 
 ```js
 import { build } from 'esbuild'
@@ -285,15 +333,16 @@ export function activate(ctx) {
 | `manifest` | 已校验的完整清单 |
 | `registerPage(page)` | `{ id, title, component, edgeToEdge?, menu? }`；id 不得以保留前缀 `core:` 开头。`edgeToEdge: true` 表示页面自行铺满窗口（沉浸首屏类页面），壳层不再注入顶栏/侧边栏内边距。`menu: { parent?, label?, order?, hidden? }` 只声明导航元数据，菜单树由宿主解析 |
 | `registerSidebarEntry(entry)` | **旧兼容路径**：叶子 `{ pageId, label, order? }` 或分组；新插件不要在 UI 里拼整棵菜单树，改用 `registerPage` 的 `menu` 元数据，宿主会合并旧入口 |
-| `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../src/index.jsx) |
+| `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../meow-star-map/plugins/hello-plugin/src/index.jsx) |
 | `registerTheme(theme)` | `{ id, label, description?, isDark? }` 注册主题（`isDark` 表示夜间主题）。注册只交付元信息，样式由插件在 `activate` 中注入（如 `document.head.append` 一个 `<style>`，渲染层 CSP 允许内联样式）。**主题切换由宿主接管**：宿主统一写 `html[data-theme]`，因此插件**必须提供日间与夜间两套样式**——默认态一套、`html[data-theme='night']`（或 `html[data-theme='<id>']`）一套，只做一套会在用户切主题时失效；令牌写法可参考内置 `night` 主题。用户从未在「外观」里选过主题时，安装插件后默认继承该插件注册的第一套主题，卸载后回落内置「日间 · 暖暖」 |
 | `invoke(channel, input)` | 契约调用，见下节 |
 | `registerSettingsSection(section)` | `{ id, title, component, order?, description? }`；宿主聚合到「设置 → 插件设置」，不占主菜单 |
 | `registerMediaAction(action)` | `{ id, label, order?, when?, run(files) }`；宿主注入详情浮层等媒体上下文，不占菜单 |
-| `registerPageWidget(widget)` | `{ id, pageId, component, order? }`；把组件挂到指定宿主页面（如 `core:sync`），需在清单 `slots` 声明 `page.widget`；id 不得以 `core:` 开头，页面按自己的布局渲染该插槽 |
+| `registerPageWidget(widget)` | `{ id, pageId, component, order? }`；把组件挂到指定宿主页面（`core:sync`、`core:settings.plugins`），需在清单 `slots` 声明 `page.widget`；id 不得以 `core:` 开头，页面按自己的布局渲染该插槽 |
 | `storage.get/set/remove(key)` | 插件命名空间 JSON 存储，宿主持久化、限额、卸载清理 |
 | `ui.openOverlay(descriptor)` / `ui.closeOverlay(id?)` | 宿主浮层；用于解码器这类没有菜单入口的工具 UI |
 | `net.request(input)` | 宿主代理网络；只能访问已授权域名/端点，见「网络权限」 |
+| `install.requestPackage(packageBase64)` | 请求宿主安装/更新插件包；宿主重新解析清单、校验签名并弹窗确认后才落盘，返回 `cancelled` / `installed` / `updated`。插件自身没有写插件目录的能力 |
 | `secrets.set/remove/has` | 宿主托管密钥，只写不读；供 `net.request` 的 `auth` 引用 |
 | `handlers.call(name, payload?)` | 调用本插件后台注册的 handler（渲染层 ↔ 后台 RPC），返回 JSON 值；无需轮询 storage |
 | `handlers.callOther(plugin, name, payload?)` | 跨插件调用：调用方清单须声明 `handlers.call` 权限；被调用插件须在 `main.handlers` 插槽下注册 |
@@ -349,8 +398,12 @@ export async function deactivate() {}
 - **后台→渲染层事件（`ctx.events`）**：后台 `ctx.events.emit(name, payload)` 推送给本插件的渲染层（同插件的多个窗口都会收到），渲染层用 `ctx.events.on(name, listener)` 订阅；事件名限 `[a-zA-Z0-9._-]`，payload 须可 JSON 序列化且不超过 256KB。跨插件不互通。
 - **长任务（`ctx.task`）**：后台调用 `ctx.task.report({ label, percent, message, state })` 上报进度，宿主在窗口右下角统一展示进度浮层与「取消」按钮；`state` 为 `running` 时更新，`done`/`cancelled` 自动收起，`error` 保留并显示关闭按钮。用户取消时宿主发送取消信号，插件用 `ctx.task.onCancel(fn)` 监听或 `ctx.task.isCancelled()` 轮询，自行停止并上报 `cancelled`。
 - **纯主进程插件（`type: main-process`）**：无渲染层入口，只需要 `background`（entry/mode 同 hybrid），适合只提供 handler/监听/定时任务的插件；可被其他插件通过 `callOther` 调用（调用方需 `handlers.call` 权限）。`service` 模式同样会驻留托盘。
-- `ctx.net.serve({ port?, onRequest, onWebSocket })` 由宿主启动 HTTPS + WebSocket 监听（默认端口 27124，占用时 +1 重试），返回 `{ port, addresses }`；`addresses` 为局域网 IPv4，可直接用于配对二维码，插件只处理协议：
+- `ctx.net.serve({ port?, browser?, onRequest, onWebSocket })` 由宿主启动 HTTPS + WebSocket 监听（默认端口 27124，占用时 +1 重试），返回 `{ port, addresses }`；`addresses` 为局域网 IPv4，可直接用于配对二维码，插件只处理协议：
   - 必须在清单 `permissions` 声明 `net.listen`；首次监听由宿主弹出授权窗并持久化结果，拒绝后不再询问；插件升级版本或卸载重装会重新征求。
+  - `browser: true` 使用独立的本地 CA 签发的浏览器可信证书，适合把本机数据服务直接提供给网页；默认（不传）仍是 NikkiSync 的 `wxnn.local` 自签证书，两者互不影响。
+  - 浏览器服务首次启用会额外弹窗，经用户同意后把「MeowStarMap 本地 CA」加入 CurrentUser 受信任根证书；叶子证书 SAN 覆盖 `localhost`、`127.0.0.1`、`wxnn.local`，浏览器服务只监听 `127.0.0.1`，建议使用 `https://127.0.0.1:<port>`。根证书私钥仅保存在本机 `{userData}/browser-tls`，CA 私钥优先用 safeStorage 加密。
+  - Chrome/Edge 读取 Windows 根证书库；Firefox 使用独立证书库，不保证自动信任。浏览器可能要求重启后才能识别新根证书；同一时间仍只允许一个监听插件，端口回退后需要把实际 `port` 告知用户/网页。CORS、Private Network Access、配对 token、来源校验和限流仍需插件自行处理。
+  - 开发机独立 mock/服务：在客户端仓库运行 `npm run dev-cert`，生成 `~/.meowstarmap/dev-cert` 下的 Dev CA 与 `localhost` / `127.0.0.1` 叶子证书并安装 CurrentUser 根信任；`--no-install` 只生成证书，`--reset` 重建。该 Dev CA 仅用于开发机，不得分发；正式运行时仍使用 `browser: true` 的宿主本地 CA。
   - Windows 打包环境若未找到放行规则，授权窗提供「允许并添加防火墙规则」（UAC 提权，仅放行专用/私有网络的入站）；用户取消 UAC 不影响监听，只是局域网设备可能无法连接。
   - 内置 UI 的「同步」一级页面按提供方分卡：每张卡展示运行状态、监听地址/端口与证书指纹，并可「重新授权」；插件可经 `page.widget` 在所属卡片内嵌入配对/设备等界面，便于同时接入多个同步平台。
   - 请求体上限 1MB；`onRequest` 返回 `{ status, headers?, body?, bodyEncoding?, file? }`。
@@ -450,7 +503,7 @@ npm run pack      # 构建并压成 release/<name>-<version>.zip
 
 示例的打包脚本按平台调用系统自带能力（Windows 用 .NET ZipFile，macOS/Linux 用 `zip`），条目名统一为正斜杠——反斜杠条目会被安装器按不安全路径整包拒绝。
 
-升级同一个插件时需先卸载再安装（同版本或旧包未卸载会被拒绝）；每次改动先升 `manifest.version`。
+本地打包的未签名插件通过文件选择安装；同名插件更新由宿主覆盖升级并保留插件数据。每次改动先升 `manifest.version`。
 
 调试要点：
 
@@ -479,7 +532,7 @@ npm run pack      # 构建并压成 release/<name>-<version>.zip
 | 更新源声明（`updateProviders`，核心仅内置 AtomGit） | 已支持（注册/选择/检查/下载校验/安装；`configurable` 源支持用户自定义地址） |
 | 主题注册（`ctx.registerTheme`） | 已支持（注册 / 进入外观列表 / 未选过主题时默认继承 / 停用后回落日间；样式由插件注入，**须同时覆盖日间与夜间**，切换由宿主接管） |
 | `settings.section` 设置分区 | 已支持（宿主聚合到设置页） |
-| `page.widget` 页面小组件 | 已支持（按 `pageId` 挂到宿主页面，同步页按提供方分卡嵌入） |
+| `page.widget` 页面小组件 | 已支持（按 `pageId` 挂到宿主页面；同步页按提供方分卡嵌入，插件管理页可挂自托管更新入口） |
 | `media.actions` 媒体动作 | 已支持（详情浮层） |
 | 宿主浮层 `ui.openOverlay` | 已支持（单层，ESC/遮罩关闭） |
 | 插件存储 `ctx.storage` | 已支持（JSON、限额、卸载清理） |
@@ -495,6 +548,7 @@ npm run pack      # 构建并压成 release/<name>-<version>.zip
 | hybrid 插件（渲染层 + 后台入口） | 已支持：service 常驻、job 一次性、scheduled 支持 intervalMinutes 周期重启 |
 | 后台 TLS 身份 `ctx.tls.identity()` | 已支持（宿主生成/持久化自签证书，插件只拿指纹与证书） |
 | 入站 HTTPS/WS `ctx.net.serve()` | 已支持（宿主监听、端口回退、HTTP/WS 桥、局域网地址；同时间一个监听插件） |
+| 浏览器本地服务 `web serve` | 已支持（`browser: true` 本地 CA 可信证书、CurrentUser 根信任、独立浏览器授权；CORS/PNA/鉴权仍归插件） |
 | 监听权限 `net.listen` | 已支持（清单声明；首次监听弹窗授权并持久化到插件版本） |
 | 只读媒体库 `ctx.library` | 已支持（`library.read` 权限；分页/单条/计数，含删除墓碑与元数据原文） |
 | 插件私有文件 `ctx.files` | 已支持（`files.read`/`files.write`；受控目录、配额、卸载清理） |
