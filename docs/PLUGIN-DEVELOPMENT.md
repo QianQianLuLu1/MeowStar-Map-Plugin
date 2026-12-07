@@ -4,7 +4,7 @@
 
 > 当前为 3.0 首个版本，支持**渲染层扩展插件**（`type: renderer`）、**hybrid 插件**（渲染层 UI + 后台入口）与**纯主进程插件**（`type: main-process`）。插件后台可注册 `main.handlers` 供渲染层 RPC 调用，并可上报长任务进度/取消；插件包支持 Ed25519 作者签名与市场签名离线校验。见文末「能力现状」。 宿主能力的完整清单（契约/插槽/SDK/权限/限额）见 [`docs/HOST-CAPABILITIES.md`](HOST-CAPABILITIES.md)。
 >
-> 可直接构建/打包/安装的示例工程：[`meow-star-map/plugins/hello-plugin`](../) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/plugins/nikkisync-plugin`](https://github.com/QianQianLuLu1/MeowStarMap/tree/main/meow-star-map/plugins/nikkisync-plugin) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
+> 可直接构建/打包/安装的示例工程：[`meow-star-map/plugins/hello-plugin`](../meow-star-map/plugins/hello-plugin/) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/plugins/nikkisync-plugin`](../meow-star-map/plugins/nikkisync-plugin/) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
 
 ## 加载模型：走注册，不做目录发现
 
@@ -97,6 +97,8 @@ hello-plugin.zip
 | `signatures.author` | 插件作者 | 证明包内容完整；首次安装记录公钥指纹，同名插件换钥会被拒绝 |
 | `signatures.marketplace` | 插件市场 | 市场审核后签发，客户端用构建期内置公钥（`MSM_MARKETPLACE_PUBKEYS`）验证，等价白名单准入 |
 
+市场公钥默认固化在 `meow-star-map/config/marketplace-pubkeys.ts`（公开信息，随仓库提供），本地与 CI 构建都会注入；轮换时把新旧 kid 一起写入并先发布客户端，再用环境变量 `MSM_MARKETPLACE_PUBKEYS` 临时覆盖。私钥只保存在管理后台，不入客户端仓库。
+
 签名对象是**包内容摘要**：除 `manifest.json` 外所有文件按相对路径排序取 `路径\0sha256\n`，再拼上 `manifest\0<去掉 signatures 的规范化 JSON>`。因此签名写回 manifest 不会改变摘要。
 
 令牌格式：
@@ -119,8 +121,20 @@ node scripts/sign-plugin.mjs <插件目录> --key my-key.pem --kid msm --market-
 - zip ≤ 20MB，单文件 ≤ 20MB，解压总量 ≤ 100MB，条目 ≤ 1000
 - 全部路径须为安全相对路径，越界条目（`..`、绝对路径、反斜杠、盘符）整包拒绝
 - 包内必须恰好一份 `manifest.json`；`renderer`/`hybrid` 的 `entry`、`hybrid`/`main-process` 的 `background.entry` 必须存在
-- 与内置插件重名、同版本重复安装均拒绝；**升级需先卸载再安装**
+- 与内置插件重名、手动重复安装均拒绝；由插件市场发起的更新允许覆盖同名插件，旧代码目录会先备份，失败自动回滚
+- 覆盖更新只替换插件代码目录，插件启停状态、`ctx.storage`、`ctx.files`、网络授权与密钥均按插件名保留
 - 安装先写临时目录、成功后改名，任何一步失败回滚；中断遗留目录会被移到 `.orphan-*`，不会永久阻塞重装
+
+### 插件市场与宿主安装
+
+插件市场本身是普通外部插件（[`plugins/plugin-market`](../meow-star-map/plugins/plugin-market/)），只负责浏览官方源与下载插件包，**没有安装能力**：
+
+1. 市场用 `ctx.net.request` 拉取 `https://api.qianqianlulu.cn` 的列表与 zip（base64）；
+2. 调用 `ctx.install.requestPackage(packageBase64)` 通知宿主；
+3. 宿主重新解析清单、校验作者/市场签名，弹窗展示版本与来源，用户确认后覆盖或安装；
+4. 返回 `installed` / `updated` / `cancelled`；渲染层插件需重新加载界面后生效。
+
+任何第三方插件都可以使用该 API，但无法绕过宿主校验、确认弹窗与内置插件名保护。
 
 ## 网络权限
 
@@ -205,7 +219,7 @@ export default {
 
 ### esbuild（示例项目采用）
 
-esbuild 的 IIFE 格式不能把 bare import 映射到任意全局变量，因此用一个虚拟模块把 `react` / `react/jsx-runtime` 指向宿主注入的对象（完整实现见 [`plugins/hello-plugin/scripts/build.mjs`](../scripts/build.mjs)）：
+esbuild 的 IIFE 格式不能把 bare import 映射到任意全局变量，因此用一个虚拟模块把 `react` / `react/jsx-runtime` 指向宿主注入的对象（完整实现见 [`plugins/hello-plugin/scripts/build.mjs`](../meow-star-map/plugins/hello-plugin/scripts/build.mjs)）：
 
 ```js
 import { build } from 'esbuild'
@@ -285,7 +299,7 @@ export function activate(ctx) {
 | `manifest` | 已校验的完整清单 |
 | `registerPage(page)` | `{ id, title, component, edgeToEdge?, menu? }`；id 不得以保留前缀 `core:` 开头。`edgeToEdge: true` 表示页面自行铺满窗口（沉浸首屏类页面），壳层不再注入顶栏/侧边栏内边距。`menu: { parent?, label?, order?, hidden? }` 只声明导航元数据，菜单树由宿主解析 |
 | `registerSidebarEntry(entry)` | **旧兼容路径**：叶子 `{ pageId, label, order? }` 或分组；新插件不要在 UI 里拼整棵菜单树，改用 `registerPage` 的 `menu` 元数据，宿主会合并旧入口 |
-| `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../src/index.jsx) |
+| `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../meow-star-map/plugins/hello-plugin/src/index.jsx) |
 | `registerTheme(theme)` | `{ id, label, description?, isDark? }` 注册主题（`isDark` 表示夜间主题）。注册只交付元信息，样式由插件在 `activate` 中注入（如 `document.head.append` 一个 `<style>`，渲染层 CSP 允许内联样式）。**主题切换由宿主接管**：宿主统一写 `html[data-theme]`，因此插件**必须提供日间与夜间两套样式**——默认态一套、`html[data-theme='night']`（或 `html[data-theme='<id>']`）一套，只做一套会在用户切主题时失效；令牌写法可参考内置 `night` 主题。用户从未在「外观」里选过主题时，安装插件后默认继承该插件注册的第一套主题，卸载后回落内置「日间 · 暖暖」 |
 | `invoke(channel, input)` | 契约调用，见下节 |
 | `registerSettingsSection(section)` | `{ id, title, component, order?, description? }`；宿主聚合到「设置 → 插件设置」，不占主菜单 |
@@ -294,6 +308,7 @@ export function activate(ctx) {
 | `storage.get/set/remove(key)` | 插件命名空间 JSON 存储，宿主持久化、限额、卸载清理 |
 | `ui.openOverlay(descriptor)` / `ui.closeOverlay(id?)` | 宿主浮层；用于解码器这类没有菜单入口的工具 UI |
 | `net.request(input)` | 宿主代理网络；只能访问已授权域名/端点，见「网络权限」 |
+| `install.requestPackage(packageBase64)` | 请求宿主安装/更新插件包；宿主重新解析清单、校验签名并弹窗确认后才落盘，返回 `cancelled` / `installed` / `updated`。插件自身没有写插件目录的能力 |
 | `secrets.set/remove/has` | 宿主托管密钥，只写不读；供 `net.request` 的 `auth` 引用 |
 | `handlers.call(name, payload?)` | 调用本插件后台注册的 handler（渲染层 ↔ 后台 RPC），返回 JSON 值；无需轮询 storage |
 | `handlers.callOther(plugin, name, payload?)` | 跨插件调用：调用方清单须声明 `handlers.call` 权限；被调用插件须在 `main.handlers` 插槽下注册 |
@@ -450,7 +465,7 @@ npm run pack      # 构建并压成 release/<name>-<version>.zip
 
 示例的打包脚本按平台调用系统自带能力（Windows 用 .NET ZipFile，macOS/Linux 用 `zip`），条目名统一为正斜杠——反斜杠条目会被安装器按不安全路径整包拒绝。
 
-升级同一个插件时需先卸载再安装（同版本或旧包未卸载会被拒绝）；每次改动先升 `manifest.version`。
+本地打包的未签名插件通过文件选择安装；同名插件更新由宿主覆盖升级并保留插件数据。每次改动先升 `manifest.version`。
 
 调试要点：
 
