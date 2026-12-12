@@ -4,7 +4,7 @@
 
 > 当前为 3.0 首个版本，支持**渲染层扩展插件**（`type: renderer`）、**hybrid 插件**（渲染层 UI + 后台入口）与**纯主进程插件**（`type: main-process`）。插件后台可注册 `main.handlers` 供渲染层 RPC 调用，并可上报长任务进度/取消；插件包支持 Ed25519 作者签名与市场签名离线校验。见文末「能力现状」。 宿主能力的完整清单（契约/插槽/SDK/权限/限额）见 [`docs/HOST-CAPABILITIES.md`](HOST-CAPABILITIES.md)。
 >
-> 可直接构建/打包/安装的示例工程：[`meow-star-map/plugins/hello-plugin`](../meow-star-map/plugins/hello-plugin/) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/plugins/nikkisync-plugin`](../meow-star-map/plugins/nikkisync-plugin/) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例。
+> 可直接构建/打包/安装的示例工程：[`meow-star-map/plugins/hello-plugin`](../meow-star-map/plugins/hello-plugin/) —— 页面 + 侧边栏 + 图库视图 + 契约调用；hybrid 完整参考：[`meow-star-map/plugins/nikkisync-plugin`](../meow-star-map/plugins/nikkisync-plugin/) —— 监听、TLS、只读媒体库、配对与鉴权、媒体流与 JPEG 导出；工具型 UI 参考（独立仓库）：[`QianQianLuLu1/MeowStar-Map-Plugin`](https://github.com/QianQianLuLu1/MeowStar-Map-Plugin) —— `media.actions` + `ui.openOverlay` 的模板匹配示例；本仓库另有大喵相机工坊（`plugins/nikki-photostudio-plugin`，图库入口「照片工坊 / 视频工坊」，拼图 + 信息卡 + 视频模板）、数据报告（`plugins/nikki-report-plugin`）与离线解码器（`plugins/nikki-decoder-plugin`，内置随客户端发行、不可卸载，可作 `callOther` 跨插件调用参考）。
 
 ## 加载模型：走注册，不做目录发现
 
@@ -51,6 +51,7 @@ hello-plugin.zip
   "repository": "https://github.com/example/plugin（可选）",
   "engines": { "meowStarMap": "^3.0.0" },
   "entry": "dist/index.js",
+  "icon": "assets/icon.png",
   "slots": ["page"],
   "updateProviders": [
     {
@@ -78,6 +79,7 @@ hello-plugin.zip
 | `repository` | 否 | 原作者代码仓库地址，合法 URL；仅作展示溯源，**不参与签名校验**，缺失或不符不会导致签名驳回 |
 | `engines.meowStarMap` | 是 | `^x.y.z`（caret；`0.x` 锁次版本）或 `x.y.z`（完全相等） |
 | `entry` | 否 | 包内相对路径，默认 `index.js`；拒绝绝对路径、盘符、`\`、`.`、`..` |
+| `icon` | 否 | 插件图标，包内相对路径，支持 png/jpg/webp/gif/svg，≤ 512KB；声明后文件必须存在。未声明或读取失败时插件管理页显示默认图标 |
 | `slots` | 否 | 声明需要的插槽，默认 `[]`；`main.handlers` 仅 hybrid / main-process 可声明 |
 | `permissions` | 否 | 权限声明，默认 `[]`；声明 `net.request` 时必须同时提供 `network`，网络请求会校验该权限；hybrid 调用入站监听必须声明 `net.listen`，读取媒体库必须声明 `library.read`，软删除/恢复/重命名/移动必须声明 `library.write`，物理删除必须声明 `library.delete`，插件文件能力必须声明 `files.read` / `files.write` |
 | `listeners` | 否 | 声明入站 Listener：`{ id, transport:'https', bind?, port?, strictPort?, tls:'sync'\|'browser', origins?, discoverable? }`；最多 8 个，id/端口不能重复；声明后运行时必须用相同 id 调用 `ctx.net.serve` |
@@ -121,8 +123,8 @@ node scripts/sign-plugin.mjs <插件目录> --key my-key.pem --kid msm --market-
 
 - zip ≤ 20MB，单文件 ≤ 20MB，解压总量 ≤ 100MB，条目 ≤ 1000
 - 全部路径须为安全相对路径，越界条目（`..`、绝对路径、反斜杠、盘符）整包拒绝
-- 包内必须恰好一份 `manifest.json`；`renderer`/`hybrid` 的 `entry`、`hybrid`/`main-process` 的 `background.entry` 必须存在
-- 与内置插件重名、手动重复安装均拒绝；由插件市场发起的更新允许覆盖同名插件，旧代码目录会先备份，失败自动回滚
+- 包内必须恰好一份 `manifest.json`；`renderer`/`hybrid` 的 `entry`、`hybrid`/`main-process` 的 `background.entry`、声明了 `icon` 时的图标文件必须存在
+- 与内置插件重名、重复安装相同或更低版本均拒绝（需先卸载）；只有更高版本允许覆盖，旧代码目录会先备份，失败自动回滚
 - 覆盖更新只替换插件代码目录，插件启停状态、`ctx.storage`、`ctx.files`、网络授权与密钥均按插件名保留
 - 安装先写临时目录、成功后改名，任何一步失败回滚；中断遗留目录会被移到 `.orphan-*`，不会永久阻塞重装
 
@@ -296,7 +298,7 @@ new Function('MSM_HOST', source + '\n;return MSM_PLUGIN')(MSM_HOST)
 
 因此：
 
-- `react` / `react/jsx-runtime` 必须标为 external，并映射到 `MSM_HOST.*`
+- `react` / `react/jsx-runtime` 必须标为 external，并映射到 `MSM_HOST.*`；需要独立窗口时 `react-dom` / `react-dom/client` 同样走 external（`MSM_HOST.ReactDOM` / `MSM_HOST.ReactDOMClient`）
 - 不要打包或直接 import 宿主 SDK：契约调用用 `ctx.invoke`，其它 SDK 能力从 `MSM_HOST.sdk` 读取
 - 入口必须导出 `activate(ctx)`；`deactivate()` 可导出但当前不会调用（启停/卸载通过整窗重载生效）
 
@@ -306,7 +308,17 @@ new Function('MSM_HOST', source + '\n;return MSM_PLUGIN')(MSM_HOST)
 | --- | --- |
 | `React` | React 19 命名空间 |
 | `jsxRuntime` | `react/jsx-runtime` |
+| `ReactDOM` | `react-dom`（`createPortal` 等） |
+| `ReactDOMClient` | `react-dom/client`（`createRoot`） |
 | `sdk` | 宿主 plugin-sdk（`invoke`、`thumbnailUrl` / `photoUrl` 等运行时导出） |
+
+### 独立窗口（可选）
+
+需要比主窗口更大的编辑区时，插件可以把浮层里的 UI 渲染成独立原生窗口：`window.open('about:blank', 名称, 'width=…,height=…')`，把主题属性与样式复制进子窗口 `<head>`，再用 `MSM_HOST.ReactDOM.createPortal` 将同一份 React 组件挂到子窗口 `document.body`。插件代码仍运行在主窗口渲染进程，`ctx.invoke` / `ctx.handlers` 等能力照常可用。
+
+- 宿主只允许 `about:blank` 弹窗；其它 URL 仍交给系统浏览器。
+- 子窗口随主窗口关闭；首次打开失败（被拦截）应回退到 `ctx.ui.openOverlay`。
+- 参考实现：[`plugins/nikki-photostudio-plugin/src/studio-window.tsx`](../meow-star-map/plugins/nikki-photostudio-plugin/src/studio-window.tsx)。
 
 其中 `sdk.thumbnailUrl(filePath, 'low' | 'standard' | 'high')` 与 `sdk.photoUrl(filePath)` 直接生成图库视图需要的 `media://` 地址，避免插件自己拼协议字符串。
 
@@ -323,7 +335,7 @@ export function activate(ctx) {
     title: '第三方示例',
     component: () => createElement('div', null, 'Hello from plugin'),
     // 宿主解析菜单树；label/order/parent 只是导航元数据
-    menu: { label: '第三方示例', order: 200 }
+    menu: { label: '第三方示例', order: 200, icon: 'store' }
   })
 }
 ```
@@ -333,7 +345,7 @@ export function activate(ctx) {
 | 字段 | 说明 |
 | --- | --- |
 | `manifest` | 已校验的完整清单 |
-| `registerPage(page)` | `{ id, title, component, edgeToEdge?, menu? }`；id 不得以保留前缀 `core:` 开头。`edgeToEdge: true` 表示页面自行铺满窗口（沉浸首屏类页面），壳层不再注入顶栏/侧边栏内边距。`menu: { parent?, label?, order?, hidden? }` 只声明导航元数据，菜单树由宿主解析 |
+| `registerPage(page)` | `{ id, title, component, edgeToEdge?, menu? }`；id 不得以保留前缀 `core:` 开头。`edgeToEdge: true` 表示页面自行铺满窗口（沉浸首屏类页面），壳层不再注入顶栏/侧边栏内边距。`menu: { parent?, label?, icon?, order?, hidden? }` 只声明导航元数据，菜单树由宿主解析；`icon` 取宿主内置图标名（`chart` / `map` / `store` / `shield` 等），未知名称回落默认图标 |
 | `registerSidebarEntry(entry)` | **旧兼容路径**：叶子 `{ pageId, label, order? }` 或分组；新插件不要在 UI 里拼整棵菜单树，改用 `registerPage` 的 `menu` 元数据，宿主会合并旧入口 |
 | `registerGalleryView(view)` | `{ id, label, component, order? }`；需在清单 `slots` 中声明 `gallery.view`；id 不得以 `core:` 开头。`component` 接收 `{ files, onOpen, onToggleFavorite, onLoadMore, loadingMore, density?, selection? }`，只负责渲染，数据与分页由宿主提供：`density` 为卡片密度（`sm`/`md`/`lg`），`selection` 为批量选择模式（不支持可忽略）。示例实现见 [`HelloGalleryView`](../meow-star-map/plugins/hello-plugin/src/index.jsx) |
 | `registerTheme(theme)` | `{ id, label, description?, isDark? }` 注册主题（`isDark` 表示夜间主题）。注册只交付元信息，样式由插件在 `activate` 中注入（如 `document.head.append` 一个 `<style>`，渲染层 CSP 允许内联样式）。**主题切换由宿主接管**：宿主统一写 `html[data-theme]`，因此插件**必须提供日间与夜间两套样式**——默认态一套、`html[data-theme='night']`（或 `html[data-theme='<id>']`）一套，只做一套会在用户切主题时失效；令牌写法可参考内置 `night` 主题。用户从未在「外观」里选过主题时，安装插件后默认继承该插件注册的第一套主题，卸载后回落内置「日间 · 暖暖」 |
@@ -343,6 +355,7 @@ export function activate(ctx) {
 | `registerPageWidget(widget)` | `{ id, pageId, component, order? }`；把组件挂到指定宿主页面（`core:sync`、`core:settings.plugins`），需在清单 `slots` 声明 `page.widget`；id 不得以 `core:` 开头，页面按自己的布局渲染该插槽 |
 | `storage.get/set/remove(key)` | 插件命名空间 JSON 存储，宿主持久化、限额、卸载清理 |
 | `ui.openOverlay(descriptor)` / `ui.closeOverlay(id?)` | 宿主浮层；用于解码器这类没有菜单入口的工具 UI |
+| `ui.openMediaDetail(mediaId)` | 打开宿主图库的全屏媒体详情预览（与双击图库照片一致，含照片工坊等媒体动作） |
 | `net.request(input)` | 宿主代理网络；只能访问已授权域名/端点，见「网络权限」 |
 | `install.requestPackage(packageBase64)` | 请求宿主安装/更新插件包；宿主重新解析清单、校验签名并弹窗确认后才落盘，返回 `cancelled` / `installed` / `updated`。插件自身没有写插件目录的能力 |
 | `secrets.set/remove/has` | 宿主托管密钥，只写不读；供 `net.request` 的 `auth` 引用 |
@@ -529,7 +542,7 @@ await ctx.net.serve({
 
 菜单由**宿主**维护骨架并解析，不由默认 UI 插件写死：
 
-- 插件只给页面声明 `menu: { parent?, label?, order?, hidden? }`。
+- 插件只给页面声明 `menu: { parent?, label?, icon?, order?, hidden? }`。
 - 宿主维护分组（当前内置 `settings`）、分组顺序和图标注册表，聚合成 `MenuNode[]`。
 - Shell 通过 `useShellChrome().menu` 把解析后的树交给 UI 插件；默认 Sidebar 只是通用渲染器。
 - 旧的 `registerSidebarEntry` 仍会合并，供 3.0 前插件兼容；新插件优先用页面 `menu` 元数据。
@@ -563,8 +576,11 @@ ctx.registerSettingsSection({
 await ctx.storage.set('decoder.options', { outputDir: '...' })
 ```
 
-- 动作用 `media.actions` 声明；当前宿主注入单文件详情浮层，按 `when.fileTypes/minFiles/maxFiles` 过滤。
+- 动作用 `media.actions` 声明；宿主在单图详情浮层与图库多选栏注入，按 `when.fileTypes/minFiles/maxFiles` 过滤。批量动作需显式声明 `minFiles`（可大于 1）和足够的 `maxFiles`；`run(files)` 会收到全部选中媒体，未声明 `maxFiles` 时默认 1，不会出现在多选栏。图库视图组件（包括插件注册的布局）会收到 `selection` 属性，可复用宿主的选择状态；插件自身不需要再实现一套多选。
 - UI 用 `ctx.ui.openOverlay` 显示；层级、遮罩、关闭、ESC 由宿主处理。
+- 插件生成的图片用 `ctx.invoke('media:save-image', { suggestedName, mimeType, dataBase64 })` 保存：不带 `targetDir` 时宿主弹保存框；批量导出先经 `import:pick-directory` 选目录，再带 `targetDir` 逐张写入（重名自动加序号）。单张上限 48MB，PNG/JPEG/WebP。`import:pick-directory` 由网页/插件在后台触发时，宿主会先把主窗口临时带到前台再弹目录选择框，取消、完成或异常后恢复原本的隐藏/最小化/置顶/焦点状态。
+- 视频叠加合成用 `ctx.invoke('tools:ffmpeg:status')` 检查 FFmpeg（首次用 `tools:ffmpeg:install` 触发下载到用户目录，不随安装包分发），再用 `ctx.invoke('media:render-video', { id, overlayBase64, width, height, suggestedName })` 把透明 PNG 逐帧合进视频并另存 MP4（保留原声）。`overlayBase64` 不超过 48MB；FFmpeg 未就绪时返回 `message` 而不抛错。
+- 需要本机字体（水印、字幕等）时用 `system:fonts:list` 取字体族列表；`system:fonts:install` 让用户选 TTF/OTF/TTC 并安装到当前用户字库（复制到 `%LOCALAPPDATA%\Microsoft\Windows\Fonts` + 写 HKCU 注册表，不需要管理员权限）；`system:fonts:read` 只读字体目录内的文件，供 `FontFace` 立即预览新导入字体。安装仅对当前用户生效。
 - 设置用 `settings.section` 挂到设置页，不进入主菜单。
 - 参数、最近目录等用 `ctx.storage` 持久化；卸载插件会清空该插件的存储。
 - 不得通过 DOM 注入伪造工具栏入口。
@@ -578,7 +594,7 @@ const plugins = await ctx.invoke('plugins:list', undefined)
 await ctx.invoke('plugins:set-enabled', { name: 'com.example.other', enabled: false })
 ```
 
-当前可用通道：`plugins:*`、`net:request`、`health:*`，以及业务域 `media:*`、`categories:*`、`profiles:*`、`history:*`、`settings:*`、`diagnostics:*`、`scanner:*`、`import:*`、`app:get-info`、`update:*`（通道表见 `src/shared/contracts/index.ts`）。第三方插件不能自行注册新通道；插件间协作请通过公开通道或 `main.handlers`（`callOther`，需 `handlers.call` 权限）。
+当前可用通道：`plugins:*`、`net:request`、`health:*`，以及业务域 `media:*`、`categories:*`、`profiles:*`、`history:*`、`settings:*`、`diagnostics:*`、`scanner:*`、`import:*`、`system:*`、`app:get-info`、`app:diagnostics`、`update:*`（通道表见 `src/shared/contracts/index.ts`）。第三方插件不能自行注册新通道；插件间协作请通过公开通道或 `main.handlers`（`callOther`，需 `handlers.call` 权限）。
 
 ### 生命周期与健康监测
 
@@ -650,8 +666,9 @@ npm run pack      # 构建并压成 release/<name>-<version>.zip
 | 主题注册（`ctx.registerTheme`） | 已支持（注册 / 进入外观列表 / 未选过主题时默认继承 / 停用后回落日间；样式由插件注入，**须同时覆盖日间与夜间**，切换由宿主接管） |
 | `settings.section` 设置分区 | 已支持（宿主聚合到设置页） |
 | `page.widget` 页面小组件 | 已支持（按 `pageId` 挂到宿主页面；同步页按提供方分卡嵌入，插件管理页可挂自托管更新入口） |
-| `media.actions` 媒体动作 | 已支持（详情浮层） |
+| `media.actions` 媒体动作 | 已支持（单图详情浮层 + 图库多选栏） |
 | 宿主浮层 `ui.openOverlay` | 已支持（单层，ESC/遮罩关闭） |
+| 媒体详情 `ui.openMediaDetail` | 已支持（复用图库全屏详情页，按媒体 id 打开） |
 | 插件存储 `ctx.storage` | 已支持（JSON、限额、卸载清理） |
 | `main.handlers` 插槽 | 已支持：后台注册 handler，渲染层 `ctx.handlers.call` 直调；跨插件 `callOther` 需 `handlers.call` 权限 |
 | 长任务进度/取消 `ctx.task` | 已支持：宿主右下角进度浮层、取消信号、取消监听 |

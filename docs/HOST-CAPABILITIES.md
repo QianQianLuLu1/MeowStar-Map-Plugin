@@ -25,12 +25,12 @@
 
 | 插槽 | 用途 | 状态 |
 | --- | --- | --- |
-| `page` | 注册页面，`menu` 元数据由宿主解析菜单树 | 已支持 |
+| `page` | 注册页面，`menu` 元数据由宿主解析菜单树；`menu.icon` 可用内置图标名（`chart`/`map`/`store`/`shield` 等），声明了 `manifest.icon` 的插件也可用自己的图片 | 已支持 |
 | `sidebar.entry` | 旧侧边栏入口（兼容路径） | **@deprecated**：可用但弃用中，宿主输出警告 |
 | `gallery.view` | 图库布局切换（`{ id, label, component }`） | 已支持 |
 | `settings.section` | 设置分区，宿主聚合到设置页 | 已支持 |
 | `page.widget` | 嵌入指定宿主页面（`core:sync`、`core:settings.plugins`） | 已支持 |
-| `media.actions` | 照片详情/媒体上下文动作 | 已支持（单文件详情） |
+| `media.actions` | 照片详情/媒体上下文动作 | 已支持（单图详情浮层 + 图库多选栏；批量动作需声明 `minFiles`/`maxFiles`，图库视图会收到 `selection`） |
 | `main.handlers` | 后台注册 handler 供渲染层 RPC | 已支持 |
 
 ## 3. 渲染层插件 SDK（`ctx`）
@@ -41,6 +41,7 @@
 | `registerPage / registerGalleryView / registerSettingsSection / registerMediaAction / registerPageWidget / registerSidebarEntry / registerTheme` | 已支持 | 暂存后提交；id 不得使用 `core:` 前缀 |
 | `storage.get/set/remove` | 已支持 | JSON，单值/单插件总量 ≤ 512KB，卸载清理 |
 | `ui.openOverlay / closeOverlay` | 已支持 | 单层浮层，ESC/遮罩关闭 |
+| `ui.openMediaDetail(mediaId)` | 已支持 | 打开宿主图库的全屏媒体详情页（与双击图库照片一致，含插件媒体动作） |
 | `net.request` | 已支持 | 仅 https；域名/端点需授权；含 SSRF 防护与限额 |
 | `install.requestPackage(packageBase64)` | 已支持 | 所有插件可用；请求宿主安装/更新插件包，宿主重解析、验签、确认后落盘；返回 `cancelled` / `installed` / `updated` |
 | `secrets.set/remove/has` | 已支持 | safeStorage 加密，只写不读 |
@@ -87,13 +88,15 @@
 
 | 域 | 代表性通道 | 状态 |
 | --- | --- | --- |
-| app | `app:get-info` | 已支持 |
-| window | `window:get-state/minimize/toggle-maximize/close/set-fullscreen` | 已支持 |
-| media | `media:list/get/get-metadata/facets/set-rating/set-tags/set-notes/set-favorite/set-category/set-account/rename/reveal/export/transfer/restore/permanent-delete` 等 | 已支持 |
+| app | `app:get-info` / `app:diagnostics` | 已支持；诊断含系统版本、Windows 激活、宿主签名与 app.asar 哈希 |
+| window | `window:get-state/minimize/toggle-maximize/close/set-fullscreen/raise-popups` | 已支持（raise-popups 置顶插件独立窗口） |
+| media | `media:list/get/get-metadata/facets/set-rating/set-tags/set-notes/set-favorite/set-category/set-account/rename/reveal/export/transfer/restore/permanent-delete`、`media:save-image`、`media:render-video` | 已支持；`media:render-video` 把插件生成的透明叠加图逐帧合进视频并另存 MP4（保留原声），依赖 FFmpeg |
+| tools | `tools:ffmpeg:status` / `tools:ffmpeg:install` | 已支持；FFmpeg 不打进安装包，首次使用时下载到 `{userData}/tools/ffmpeg`（无管理员）；构建期 `MSM_FFMPEG_SOURCES` 注入多个候选源（`url#sha256`），运行时测速选最快、失败自动切换，运行期同名环境变量可覆盖 |
 | categories | 分类树增删改查与排序 | 已支持 |
 | profiles | 游戏档案列表/新增/删除 | 已支持 |
 | scanner | `scanner:status/start/stop/detect-roots/...` | 已支持 |
-| import | 导入根列表/添加/移除/启用 | 已支持 |
+| import | 导入根列表/添加/移除/启用；`import:pick-directory` | 已支持；后台触发时宿主先把主窗口带到前台，取消/完成/异常后恢复原隐藏、最小化、置顶与焦点状态 |
+| system | `system:fonts:list` / `system:fonts:install` / `system:fonts:read` | 已支持；字体族列表、当前用户字库安装（写 `%LOCALAPPDATA%\Microsoft\Windows\Fonts` + HKCU，无需管理员）、读取字体文件供 `FontFace` 预览 |
 | settings | 通用设置读写 | 已支持 |
 | history | 操作历史与撤销 | 已支持 |
 | diagnostics | 日志/崩溃目录与清理 | 已支持 |
@@ -124,6 +127,8 @@
 | 网络请求体/响应体 | 5MB / 20MB；超限直接失败，不自动重试或放大，插件应减少分页/批量 |
 | 入站 HTTP 请求体（`net.serve`） | 1MB；超限立即 413，插件应减少分页/批量 |
 | `ctx.files` 单文件读取/写入 | 16MB / 8MB |
+| `media:save-image` 单张图片 | 48MB（PNG/JPEG/WebP） |
+| `media:render-video` 叠加图 | 48MB（透明 PNG；输出 MP4 保留原声） |
 
 ## 9. 签名与来源
 
@@ -140,4 +145,4 @@
 - 浏览器本地服务提供证书信任、固定端口和可选 Origin/CORS/PNA 处理；服务发现、配对鉴权与 source 优先级仍由插件处理。
 - 通用长任务 UI 仅覆盖插件后台 `ctx.task`；扫描进度单独走 `scanner:*`。
 - `permissions` 非安全沙箱；后台为共享 utilityProcess。
-- i18n 暂缓；2.x 进阶能力（pHash、编辑器/转码、分享、备份/共鸣、水印/解密等）为独立插件规划，不在宿主核心。
+- i18n 暂缓；2.x 进阶能力（pHash、编辑器、分享、备份/共鸣、水印/解密等）为独立插件规划，不在宿主核心；视频转码以 `media:render-video`（FFmpeg 叠加合成）提供最小载体。
