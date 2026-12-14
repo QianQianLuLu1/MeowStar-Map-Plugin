@@ -11,7 +11,7 @@
 - **禁止改写历史**：不得对 `main` 或任何已发布分支执行 force push、`--force-with-lease`、`git reset --hard` 后推送；修正只能走 revert 或新提交。需要改动上游仓库时另开分支 / PR，由维护者合并。
 - **宿主只读**：不得修改或试图修改宿主实现（`src/main`、`src/preload`、`src/renderer` Shell、`src/shared` 契约/插件内核/SDK/主题注册表、内置 UI 插件）。本仓库只写插件代码；宿主能力不足时向宿主仓库提 issue 说明动机与方案，不要在插件里绕过。
 - **能力必须走宿主 API**：
-  - 联网只走 `ctx.net.request`，不得让渲染层直连外网或修改 CSP；
+  - 联网只走 `ctx.net.request`（HTTPS）或宿主受管的 `ctx.net.ws`（WSS）/ `ctx.net.p2p`（点对点），不得让渲染层直连外网、自行建 WebSocket 或修改 CSP；域名授权由宿主负责；
   - 读媒体库只走 `ctx.library`（声明 `library.read`），不得直接打开 SQLite、读数据库文件或扫描图库目录；
   - 私有文件读写只走 `ctx.files`（声明 `files.read` / `files.write`），不得越出宿主分配的插件目录；
   - 持久化只用 `ctx.storage`。
