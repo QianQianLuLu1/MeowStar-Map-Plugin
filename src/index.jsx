@@ -6,6 +6,7 @@
  *   2. 通过 ctx.invoke 调用宿主契约（app:get-info / plugins:list）
  *   3. 注册一个自定义图库布局（registerGalleryView）
  *   4. 用语义令牌写样式，使页面在日间/夜间主题下都正确
+ *   5. 用 ctx.ui.motion 读取宿主交互动效偏好（完整 / 精简 / 关闭与分组），让自绘动效跟随设置
  *
  * 宿主加载约定（改代码前先看这里）：
  *   - 入口必须导出 activate(ctx)；deactivate 可导出，但当前仅在整窗重载时失效
@@ -29,12 +30,20 @@ const { thumbnailUrl } = MSM_HOST.sdk
  * 页面组件本身由宿主渲染，拿不到额外 props；这里用闭包把 ctx 传进来，
  * 保证 invoke 走的是当前插件实例的上下文。
  */
+function useHostMotion(motion) {
+  const [state, setState] = useState(() => motion.get())
+  useEffect(() => motion.subscribe(() => setState(motion.get())), [motion])
+  return state
+}
+
 function HelloPage({ ctx }) {
   const [appInfo, setAppInfo] = useState(null)
   const [pluginCount, setPluginCount] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [reloadTick, setReloadTick] = useState(0)
+  const motion = ctx.ui.motion
+  const motionState = useHostMotion(motion)
 
   useEffect(() => {
     // activate 返回后组件才挂载，耗时的数据请求放在这里，别阻塞 20s 健康窗口
@@ -80,7 +89,7 @@ function HelloPage({ ctx }) {
         </div>
       )}
 
-      <dl className="grid grid-cols-2 gap-3 text-xs">
+      <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
         <div className="rounded-lg border border-line bg-surface p-3">
           <dt className="text-ink-3">应用版本</dt>
           <dd className="mt-1 font-medium text-ink">
@@ -93,6 +102,13 @@ function HelloPage({ ctx }) {
             {pluginCount ?? (loading ? '读取中…' : '—')}
           </dd>
         </div>
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <dt className="text-ink-3">宿主当前动效</dt>
+          <dd className="mt-1 font-medium text-ink">
+            {{ full: '完整', reduced: '精简', off: '关闭' }[motionState.effective] ?? motionState.effective}
+            <span className="ml-1 font-normal text-ink-3">（控件组：{motionState.level('controls')}）</span>
+          </dd>
+        </div>
       </dl>
 
       <div>
@@ -100,7 +116,15 @@ function HelloPage({ ctx }) {
           type="button"
           onClick={() => setReloadTick((tick) => tick + 1)}
           disabled={loading}
-          className="h-8 rounded-md border border-[var(--border-strong)] px-3 text-xs text-ink transition-colors hover:bg-hover disabled:opacity-60"
+          className={`h-8 rounded-md border border-[var(--border-strong)] px-3 text-xs text-ink hover:bg-hover disabled:opacity-60 ${
+            motionState.level('controls') === 'full'
+              ? 'transition-[color,background-color,transform] active:scale-[0.97]'
+              : 'transition-colors'
+          }`}
+          style={{
+            transitionDuration:
+              motionState.level('controls') === 'off' ? '0ms' : `${motion.durations.quick}ms`
+          }}
         >
           {loading ? '刷新中…' : '重新读取'}
         </button>
