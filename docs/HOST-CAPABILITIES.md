@@ -3,7 +3,7 @@
 > 单一事实来源：本表由主仓库维护，随客户端版本更新；**原样复制**到插件示例仓库 `docs/HOST-CAPABILITIES.md`。
 > 新增/变更契约、插件 SDK、插槽、权限或限制时必须同步本表，避免插件开发者按旧能力开发。
 >
-> 当前版本：**3.0.0**
+> 当前版本：**3.0.1**
 
 ## 1. 插件形态与生命周期
 
@@ -12,7 +12,7 @@
 | 渲染层扩展插件 | `manifest.type = "renderer"` | 已支持 | IIFE + `MSM_PLUGIN`，React 由宿主注入 |
 | hybrid 插件 | `manifest.type = "hybrid"` + `background` | 已支持 | 渲染 UI + 共享 utilityProcess 后台 |
 | 纯主进程插件 | `manifest.type = "main-process"` + `background` | 已支持 | 无渲染入口，可暴露 handler/监听/定时任务 |
-| 后台进程类别 | `background.mode` | 已支持 | `job` 一次性 / `scheduled`（`intervalMinutes`）/ `service` 常驻 |
+| 后台进程类别 | `background.mode` | 已支持 | `job` 一次性 / `scheduled`（`intervalMinutes`）/ `service` 常驻 / `on-demand` 首次 handler 调用拉起、空闲回收（仅 `main.handlers`，不支持监听/protocol）；`background.afterScan` 声明扫描完成后的自动 handler（配 `ctx.notify` 轻提示，进度在任务页显示） |
 | 安装 / 卸载 / 启停 | 客户端「设置 → 插件管理」 | 已支持 | 注册制，不做目录扫描；启停需整窗重载 |
 | 健康监测 | 20s `ui-ready` + 心跳 | 已支持 | 超时/异常自动禁用扩展插件，默认 UI 回滚 |
 | 热卸载 | — | 不支持 | 采用整窗重载 |
@@ -28,8 +28,8 @@
 | `page` | 注册页面，`menu` 元数据由宿主解析菜单树；`menu.icon` 可用内置图标名（`chart`/`map`/`store`/`shield` 等），声明了 `manifest.icon` 的插件也可用自己的图片 | 已支持 |
 | `sidebar.entry` | 旧侧边栏入口（兼容路径） | **@deprecated**：可用但弃用中，宿主输出警告 |
 | `gallery.view` | 图库布局切换（`{ id, label, component }`） | 已支持 |
-| `settings.section` | 设置分区，宿主聚合到设置页 | 已支持 |
-| `page.widget` | 嵌入指定宿主页面（`core:sync`、`core:settings.plugins`） | 已支持 |
+| `settings.section` | 旧设置分区（自绘组件） | **@deprecated**：自绘设置界面由宿主接管覆盖；设置项改用 manifest `settings` 声明，宿主内置 UI 统一渲染 |
+| `page.widget` | 嵌入指定宿主页面（`core:sync`、`core:settings.plugins`、`core:settings.diagnostics`）；同步页卡片流支持 `size: 'auto' \| 'full'` | 已支持 |
 | `media.actions` | 照片详情/媒体上下文动作 | 已支持（单图详情浮层 + 图库多选栏；批量动作需声明 `minFiles`/`maxFiles`，图库视图会收到 `selection`） |
 | `main.handlers` | 后台注册 handler 供渲染层 RPC | 已支持 |
 
@@ -38,7 +38,7 @@
 | API | 状态 | 说明 |
 | --- | --- | --- |
 | `manifest` / `invoke(channel, input)` | 已支持 | 契约调用，通道见第 6 节 |
-| `registerPage / registerGalleryView / registerSettingsSection / registerMediaAction / registerPageWidget / registerSidebarEntry / registerTheme` | 已支持 | 暂存后提交；id 不得使用 `core:` 前缀 |
+| `registerPage / registerGalleryView / registerSettingsSection / registerMediaAction / registerPageWidget / registerSidebarEntry / registerTheme` | 已支持（`registerSettingsSection` 与 `sidebar.entry` @deprecated） | 暂存后提交；id 不得使用 `core:` 前缀；`registerPageWidget` 支持 `size: 'auto' \| 'full'` 声明同步页卡片占用尺寸；设置项请用 manifest `settings` 声明，违规项（浮窗/更新检查/主题材质）运行时丢弃并告警、打包门禁失败 |
 | `storage.get/set/remove` | 已支持 | JSON，单值/单插件总量 ≤ 512KB，卸载清理 |
 | `ui.openOverlay / closeOverlay` | 已支持 | 单层浮层，ESC/遮罩关闭 |
 | `ui.openMediaDetail(mediaId)` | 已支持 | 打开宿主图库的全屏媒体详情页（与双击图库照片一致，含插件媒体动作） |
@@ -60,8 +60,9 @@
 | `storage.get/set/remove` | 已支持 | 同上 |
 | `handlers.register(name, fn)` | 已支持 | 需 `main.handlers` 插槽；返回值 JSON ≤ 1MB |
 | `events.emit(name, payload?)` | 已支持 | 推送给本插件渲染层，≤ 256KB |
-| `task.report({ label, percent, message, state })` | 已支持 | 宿主右下角进度浮层；`done/cancelled` 自动收起，`error` 保留 |
+| `task.report({ label, percent, message, state })` | 已支持 | 统一在侧栏「任务」页展示插件长任务进度与取消；`done`/`cancelled` 移出列表，`error` 保留待关闭 |
 | `task.onCancel(fn)` / `task.isCancelled()` | 已支持 | 用户取消信号 |
+| `notify(message)` | 已支持 | 瞬时轻提示（≤ 200 字，自动消失）；扫描后自动任务用轻提示告知开始，进度在任务页查看 |
 | `tls.identity()` | 已支持 | 返回 `{ fingerprintSha256, certificatePem }`，私钥宿主保管 |
 | `identity.summary()` / `identity.sign(purpose, dataBase64)` | 已支持 | 每插件 Ed25519 身份，私钥不可导出；签名消息 `purpose\0 + data`，卸载清除 |
 | `net.ws.open(url)` / `send` / `close` / `onEvent` | 已支持 | 宿主代连 WSS，地址限 `network.hosts` 且需 `net.ws`；退避重连、每插件 ≤ 2 条、单条 ≤ 1MB |
@@ -71,7 +72,7 @@
 | 插件 HTTP 缩略图响应 | 已支持 | `onRequest` 返回 `{ thumbnail: { mediaId, quality? } }`；宿主优先原生缩略图/内存映射/磁盘 hash 缓存，全部未命中才生成，插件不接触缩略图路径；`file`/`thumbnail` 均需 `library.read` |
 | 浏览器服务发现 | 已支持 | `GET https://127.0.0.1:27126/.well-known/meowstarmap/services`，仅在实际有浏览器服务时监听；只返回 endpoint 元数据，不含 token，鉴权仍由插件负责；27126 被占用时只提示，不切换端口 |
 | Listener 声明 | 已支持 | manifest `listeners` 声明 id/transport/bind/port/strictPort/tls/origins/discoverable；运行时 `ctx.net.serve({ id })` 绑定 handler，同一插件可多 Listener |
-| `library.list/get/count` | 已支持 | 只读媒体库分页/单条/计数，需 `library.read` |
+| `library.list/get/getMany/count` | 已支持 | 只读媒体库分页/单条/批量（最多 500 个 id）/计数，需 `library.read` |
 | `library.trash(ids)` / `restore(ids)` | 已支持 | 宿主软删除/恢复媒体记录（1–500 个），需 `library.write`；文件仍由宿主管理 |
 | `library.rename(id, fileName)` / `transfer(ids, mode, targetDir)` | 已支持 | 宿主重命名/复制/移动文件并维护库内路径与撤销历史，需 `library.write` |
 | `library.import({ items, removeSource? })` | 已支持 | 把 plugin-files 暂存文件迁入图库：宿主重算 sha256 去重、重名加序号、解析图片宽高、可写标签/相册/来源，默认移走暂存文件；单次 ≤ 50 项，需 `library.import` |
@@ -113,7 +114,8 @@
 | diagnostics | 日志/崩溃目录与清理 | 已支持 |
 | update | 更新源配置、检查、下载安装 | 已支持 |
 | health | `health:ui-ready` / `health:plugin-error` | 已支持 |
-| plugins | 插件列表/安装/卸载/启停/入口源码/安装包/网络与监听/存储/密钥/handler/长任务取消 | 已支持 |
+| plugins | 插件列表/安装/卸载/启停/入口源码/安装包/网络与监听/存储/密钥/handler | 已支持 |
+| tasks | `tasks:list` / `tasks:cancel` / `tasks:dismiss` | 已支持；任务页统一展示宿主扫描任务与插件长任务，可取消运行中任务或关闭失败记录 |
 | net | `net:request` | 已支持 |
 
 ## 7. 宿主事件（`contract:event`）
@@ -123,6 +125,7 @@
 | `scanner:progress` / `scanner:complete` | 扫描状态/结果 | 已支持 |
 | `media:updated` | `{ reason }` | 已支持 |
 | `plugins:task` | 插件长任务进度 | 已支持 |
+| `plugins:notice` | 插件瞬时通知 | 已支持 |
 | `plugins:event` | 插件后台推送事件 | 已支持 |
 | `window:state` / `window:resized` / `window:fullscreen` | 窗口状态 | 已支持 |
 
@@ -154,6 +157,6 @@
 
 - 运行时热卸载（需整窗重载）；自动更新未规划；插件市场由外部插件提供。
 - 浏览器本地服务提供证书信任、固定端口和可选 Origin/CORS/PNA 处理；服务发现、配对鉴权与 source 优先级仍由插件处理。
-- 通用长任务 UI 仅覆盖插件后台 `ctx.task`；扫描进度单独走 `scanner:*`。
+- 任务页统一展示宿主扫描任务与插件后台 `ctx.task`；扫描状态契约仍走 `scanner:*`。
 - `permissions` 非安全沙箱；后台为共享 utilityProcess。
 - i18n 暂缓；2.x 进阶能力（pHash、编辑器、分享、备份/共鸣、水印/解密等）为独立插件规划，不在宿主核心；视频转码以 `media:render-video`（FFmpeg 叠加合成）提供最小载体。

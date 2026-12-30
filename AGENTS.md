@@ -15,7 +15,7 @@
   - 读媒体库只走 `ctx.library`（声明 `library.read`），不得直接打开 SQLite、读数据库文件或扫描图库目录；
   - 私有文件读写只走 `ctx.files`（声明 `files.read` / `files.write`），不得越出宿主分配的插件目录；
   - 持久化只用 `ctx.storage`。
-- 菜单树由宿主解析：页面只声明 `menu` 元数据，不得写死整棵侧边栏；工具型 UI 用 `media.actions` + `ui.openOverlay` + `settings.section`，需要嵌入宿主页面时用 `page.widget`，不得注入 DOM 伪造入口。
+- 菜单树由宿主解析：页面只声明 `menu` 元数据，不得写死整棵侧边栏；工具型插件 UI 用 `media.actions` + `ui.openOverlay` 接入，不占菜单、不得注入 DOM 伪造入口；需要嵌进宿主页面时用 `page.widget`；参数在 manifest `settings` 中声明设置项（宿主内置 UI 统一渲染，旧 `settings.section` 已弃用并由宿主接管覆盖），值存 `storage` 的 `settings` 键。
 - hybrid / 主进程插件只能提供 `activate/deactivate` 入口，不得自行 spawn 常驻进程或直接监听端口；入站监听统一走 `ctx.net.serve()`。
 - 样式只用语义令牌（`text-ink` / `bg-surface` / `border-line` / `var(--accent)` 等），必须同时兼容日间与夜间主题；禁止硬编码亮/暗色。
 - 插件构建约定：产物为 IIFE、全局名 `MSM_PLUGIN`、导出 `activate(ctx)`；React / jsx-runtime 由宿主 `MSM_HOST` 注入，不得打进包；页面/视图 id 不得使用 `core:` 前缀；清单声明的 `slots` / `permissions` 必须与实际使用一致。
